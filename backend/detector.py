@@ -156,77 +156,330 @@ class SteelDefectDetector:
             )
         return detections
 
+    @staticmethod
+    def _compute_iou(box_a: list[float], box_b: list[float]) -> float:
+        """Compute Intersection-over-Union between two [x1, y1, x2, y2] boxes."""
+        ix1 = max(box_a[0], box_b[0])
+        iy1 = max(box_a[1], box_b[1])
+        ix2 = min(box_a[2], box_b[2])
+        iy2 = min(box_a[3], box_b[3])
+        inter_w = max(0.0, ix2 - ix1)
+        inter_h = max(0.0, iy2 - iy1)
+        inter = inter_w * inter_h
+        if inter <= 0.0:
+            return 0.0
+        area_a = max(0.0, (box_a[2] - box_a[0]) * (box_a[3] - box_a[1]))
+        area_b = max(0.0, (box_b[2] - box_b[0]) * (box_b[3] - box_b[1]))
+        union = area_a + area_b - inter
+        return inter / union if union > 0.0 else 0.0
+
+    @staticmethod
+    def _rect_overlap_area(r1: tuple[int, int, int, int], r2: tuple[int, int, int, int]) -> int:
+        """Compute pixel overlap area between two integer rectangles."""
+        ix1 = max(r1[0], r2[0])
+        iy1 = max(r1[1], r2[1])
+        ix2 = min(r1[2], r2[2])
+        iy2 = min(r1[3], r2[3])
+        if ix2 <= ix1 or iy2 <= iy1:
+            return 0
+        return (ix2 - ix1) * (iy2 - iy1)
+
+    def _apply_nms(
+        self, detections: list[dict[str, Any]], iou_threshold: float = 0.30
+    ) -> list[dict[str, Any]]:
+        """Class-agnostic NMS + containment suppression to remove overlapping boxes."""
+        ordered = sorted(detections, key=lambda d: d["confidence"], reverse=True)
+        kept: list[dict[str, Any]] = []
+        for cand in ordered:
+            c_box = cand["bbox"]
+            c_area = max(1.0, (c_box[2] - c_box[0]) * (c_box[3] - c_box[1]))
+            suppressed = False
+            for prev in kept:
+                p_box = prev["bbox"]
+                if self._compute_iou(c_box, p_box) >= iou_threshold:
+                    suppressed = True
+                    break
+                # Suppress small box mostly contained inside a larger box
+                ix1 = max(c_box[0], p_box[0])
+                iy1 = max(c_box[1], p_box[1])
+                ix2 = min(c_box[2], p_box[2])
+                iy2 = min(c_box[3], p_box[3])
+                inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+                if inter / c_area >= 0.65:
+                    suppressed = True
+                    break
+            if not suppressed:
+                kept.append(cand)
+        return kept
+
+    def _merge_adjacent_same_class_boxes(
+        self,
+        detections: list[dict[str, Any]],
+        img_w: int,
+        img_h: int,
+    ) -> list[dict[str, Any]]:
+        """Merge touching or closely adjacent boxes of the same region class."""
+        mergeable_classes = {"patches", "rolled-in_scale", "pitted_surface", "crazing"}
+        img_min = float(min(img_w, img_h))
+        img_area = float(max(img_w * img_h, 1))
+
+        merged = [dict(d) for d in detections]
+        changed = True
+        while changed:
+            changed = False
+            next_list: list[dict[str, Any]] = []
+            used = [False] * len(merged)
+
+            for i in range(len(merged)):
+                if used[i]:
+                    continue
+                curr = merged[i]
+                if curr["class_name"] not in mergeable_classes:
+                    next_list.append(curr)
+                    used[i] = True
+                    continue
+
+                cx1, cy1, cx2, cy2 = curr["bbox"]
+                for j in range(i + 1, len(merged)):
+                    if used[j] or merged[j]["class_name"] != curr["class_name"]:
+                        continue
+                    ox1, oy1, ox2, oy2 = merged[j]["bbox"]
+
+                    gap_x = max(0.0, max(cx1, ox1) - min(cx2, ox2))
+                    gap_y = max(0.0, max(cy1, oy1) - min(cy2, oy2))
+                    overlap_x = max(0.0, min(cx2, ox2) - max(cx1, ox1))
+                    overlap_y = max(0.0, min(cy2, oy2) - max(cy1, oy1))
+
+                    min_w = max(1.0, min(cx2 - cx1, ox2 - ox1))
+                    min_h = max(1.0, min(cy2 - cy1, oy2 - oy1))
+                    tol_x = max(img_min * 0.04, min_w * 0.30)
+                    tol_y = max(img_min * 0.04, min_h * 0.30)
+
+                    # Merge if boxes overlap, or have a small gap with significant alignment on the other axis
+                    close_x = gap_x <= tol_x and overlap_y >= 0.30 * min_h
+                    close_y = gap_y <= tol_y and overlap_x >= 0.30 * min_w
+                    close_diag = gap_x <= img_min * 0.025 and gap_y <= img_min * 0.025
+
+                    if close_x or close_y or close_diag:
+                        cx1 = min(cx1, ox1)
+                        cy1 = min(cy1, oy1)
+                        cx2 = max(cx2, ox2)
+                        cy2 = max(cy2, oy2)
+                        curr["confidence"] = round(
+                            max(curr["confidence"], merged[j]["confidence"]), 4
+                        )
+                        used[j] = True
+                        changed = True
+
+                area_ratio = max((cx2 - cx1) * (cy2 - cy1), 0.0) / img_area
+                curr["bbox"] = [round(cx1, 1), round(cy1, 1), round(cx2, 1), round(cy2, 1)]
+                curr["norm_bbox"] = [
+                    round(cx1 / img_w, 4),
+                    round(cy1 / img_h, 4),
+                    round(cx2 / img_w, 4),
+                    round(cy2 / img_h, 4),
+                ]
+                curr["severity"] = compute_severity(
+                    curr["class_name"], curr["confidence"], area_ratio
+                )
+                next_list.append(curr)
+                used[i] = True
+            merged = next_list
+        return merged
+
     def _classify_contour_region(
         self,
         gray_roi: np.ndarray,
+        bg_roi: np.ndarray,
+        thresh_roi: np.ndarray,
         edges_roi: np.ndarray,
+        cnt: np.ndarray,
         w_box: int,
         h_box: int,
-        contour_area: float,
+        img_w: int,
+        img_h: int,
     ) -> tuple[str, float]:
-        """Heuristically classify a localized surface anomaly into NEU-DET classes."""
+        """Classify a localized surface anomaly into NEU-DET classes (scale & rotation invariant)."""
+        img_min = float(min(img_w, img_h))
+        img_area = float(max(img_w * img_h, 1))
         box_area = float(max(w_box * h_box, 1))
-        aspect_ratio = max(w_box, h_box) / float(max(min(w_box, h_box), 1))
-        solidity = contour_area / box_area
-        edge_density = float(np.count_nonzero(edges_roi)) / box_area
-        mean_val = float(np.mean(gray_roi)) if gray_roi.size else 128.0
-        std_val = float(np.std(gray_roi)) if gray_roi.size else 15.0
 
-        # Elongated linear marks -> scratches
-        if aspect_ratio >= 3.2:
-            conf = min(0.94, 0.62 + min(aspect_ratio / 20.0, 0.25) + edge_density * 0.2)
+        anomaly_mask = thresh_roi > 0
+        anomaly_pixels = int(np.count_nonzero(anomaly_mask))
+        fill_ratio = anomaly_pixels / box_area
+
+        # Oriented bounding box via minAreaRect (rotation-invariant)
+        (_, (rw, rh), _) = cv2.minAreaRect(cnt)
+        min_dim = float(max(min(rw, rh), 1.0))
+        max_dim = float(max(rw, rh))
+        oriented_aspect = max_dim / min_dim
+
+        hull = cv2.convexHull(cnt)
+        hull_area = float(max(cv2.contourArea(hull), 1.0))
+        cnt_area = float(max(cv2.contourArea(cnt), 1.0))
+        solidity = cnt_area / hull_area
+
+        edge_density = float(np.count_nonzero(edges_roi)) / box_area
+
+        # Measure intensity and tight bounding box strictly on un-dilated anomaly pixels
+        if anomaly_pixels > 0:
+            anom_vals = gray_roi[anomaly_mask]
+            bg_vals = bg_roi[anomaly_mask]
+            anom_mean = float(np.mean(anom_vals))
+            anom_std = float(np.std(anom_vals))
+            bg_mean = float(np.mean(bg_vals))
+            ys, xs = np.nonzero(anomaly_mask)
+            tight_w = int(xs.max() - xs.min() + 1)
+            tight_h = int(ys.max() - ys.min() + 1)
+            tight_area = float(max(tight_w * tight_h, 1))
+            tight_fill = anomaly_pixels / tight_area
+        else:
+            anom_mean = float(np.mean(gray_roi)) if gray_roi.size else 128.0
+            anom_std = float(np.std(gray_roi)) if gray_roi.size else 10.0
+            bg_mean = 140.0
+            tight_area = box_area
+            tight_fill = fill_ratio
+        contrast_diff = anom_mean - bg_mean
+        tight_area_ratio = tight_area / img_area
+
+        # Analyze individual un-dilated connected components inside the ROI
+        sub_cnts, _ = cv2.findContours(
+            thresh_roi, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        min_sub_px = max(6.0, img_area * 0.00003)
+        valid_subs = [c for c in sub_cnts if cv2.contourArea(c) >= min_sub_px]
+        num_subs = len(valid_subs)
+        sub_areas = [cv2.contourArea(c) for c in valid_subs]
+        avg_sub_area_ratio = (
+            (float(np.mean(sub_areas)) / img_area)
+            if sub_areas
+            else (anomaly_pixels / img_area)
+        )
+        total_sub_area = float(sum(sub_areas)) if sub_areas else 1.0
+        max_sub_area = float(max(sub_areas)) if sub_areas else 0.0
+        max_sub_area_ratio = max_sub_area / img_area
+        dominant_sub_ratio = max_sub_area / max(total_sub_area, 1.0)
+
+        primary_sub_solidity = solidity
+        if valid_subs:
+            primary_sub = max(valid_subs, key=cv2.contourArea)
+            p_hull = cv2.convexHull(primary_sub)
+            p_hull_area = float(max(cv2.contourArea(p_hull), 1.0))
+            primary_sub_solidity = float(cv2.contourArea(primary_sub)) / p_hull_area
+
+        circularities: list[float] = []
+        sub_aspects: list[float] = []
+        dimless_pa_ratios: list[float] = []
+        for sc in valid_subs:
+            sa = max(cv2.contourArea(sc), 1.0)
+            sp = max(cv2.arcLength(sc, True), 1.0)
+            circularities.append((4.0 * np.pi * sa) / (sp * sp))
+            dimless_pa_ratios.append(sp / np.sqrt(sa))
+            (_, (srw, srh), _) = cv2.minAreaRect(sc)
+            sub_aspects.append(max(srw, srh) / max(min(srw, srh), 1.0))
+
+        mean_circ = float(np.mean(circularities)) if circularities else 0.5
+        max_sub_aspect = max(sub_aspects) if sub_aspects else oriented_aspect
+        mean_pa_dimless = float(np.mean(dimless_pa_ratios)) if dimless_pa_ratios else 4.0
+
+        # 1. Scratches: elongated linear marks (rotation & scale invariant)
+        if (oriented_aspect >= 3.2 or max_sub_aspect >= 4.0) and (min_dim / img_min) <= 0.09:
+            ratio_score = max(oriented_aspect, max_sub_aspect)
+            conf = min(0.95, 0.70 + min(ratio_score / 35.0, 0.20) + edge_density * 0.15)
             return "scratches", conf
 
-        # Fine crack-network with high edge density and lower solidity -> crazing
-        if edge_density >= 0.18 and solidity < 0.55:
-            conf = min(0.92, 0.58 + edge_density * 0.85)
-            return "crazing", conf
+        # 2. Inclusion: isolated, compact, dark, high-solidity blob/oval with no sibling cluster
+        if (
+            max_sub_area_ratio < 0.008
+            and dominant_sub_ratio >= 0.60
+            and num_subs <= 3
+            and contrast_diff < -25.0
+            and primary_sub_solidity >= 0.72
+            and max_sub_aspect < 3.0
+        ):
+            conf = min(
+                0.92,
+                0.70 + min(abs(contrast_diff) / 140.0, 0.16) + primary_sub_solidity * 0.06,
+            )
+            return "inclusion", conf
 
-        # Small dense dark/bright spots -> pitted_surface or inclusion
-        if box_area < 2800:
-            if mean_val < 95 or std_val > 36:
-                conf = min(0.91, 0.60 + min(std_val / 90.0, 0.28))
-                return "inclusion", conf
-            conf = min(0.89, 0.56 + edge_density * 0.65)
+        # 3. Pitted surface: multi-component cluster of small circular dark pits
+        if num_subs >= 4 and avg_sub_area_ratio <= 0.00045 and mean_circ >= 0.58:
+            conf = min(0.93, 0.68 + min(num_subs / 30.0, 0.15) + mean_circ * 0.10)
             return "pitted_surface", conf
 
-        # High-contrast textured scale -> rolled-in_scale
-        if std_val >= 28.0 and edge_density >= 0.08:
-            conf = min(0.90, 0.58 + min(std_val / 85.0, 0.28))
+        # 4. Crazing: branching/network thin dark cracks (low tight fill, high dimensionless P/sqrt(A))
+        if (
+            contrast_diff < -12.0
+            and tight_fill < 0.35
+            and (mean_pa_dimless >= 5.2 or edge_density >= 0.07)
+            and tight_area_ratio >= 0.0045
+        ):
+            conf = min(0.92, 0.66 + min((mean_pa_dimless - 4.0) / 8.0, 0.22))
+            return "crazing", conf
+
+        # 5. Patches: large, smooth, low-edge-density discolored region
+        if (
+            tight_area_ratio >= 0.015
+            and edge_density < 0.030
+            and anom_std < 32.0
+        ):
+            conf = min(0.91, 0.70 + (0.030 - edge_density) * 6.0)
+            return "patches", conf
+
+        # 6. Rolled-in scale: multi-flake irregular cluster or rough fragmented dark region
+        if num_subs >= 4:
+            conf = min(0.91, 0.66 + min(num_subs / 35.0, 0.16) + min(anom_std / 60.0, 0.08))
             return "rolled-in_scale", conf
 
-        # Broad surface discoloration / oxidation -> patches
-        conf = min(0.88, 0.55 + solidity * 0.28)
-        return "patches", conf
+        if tight_area_ratio >= 0.008 and tight_fill >= 0.35 and num_subs <= 3:
+            conf = min(0.91, 0.65 + tight_fill * 0.22)
+            return "patches", conf
+
+        # 7. Fallback for smaller isolated pits or rough scale
+        if contrast_diff < -25.0 and mean_circ >= 0.62 and tight_area_ratio < 0.0075:
+            return "pitted_surface", 0.72
+        if contrast_diff < -18.0 and (primary_sub_solidity < 0.65 or anom_std >= 24.0):
+            return "rolled-in_scale", 0.70
+
+        return "patches", min(0.84, 0.58 + tight_fill * 0.25)
 
     def _run_demo_opencv(
         self, image_bgr: np.ndarray, conf_threshold: float
     ) -> list[dict[str, Any]]:
         """OpenCV surface anomaly detector that localizes defects on steel sheets."""
         h, w = image_bgr.shape[:2]
+        img_min = float(min(h, w))
         img_area = float(max(h * w, 1))
         gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
 
-        # Smooth fine grain slightly, then compare against local background illumination
+        # Scale background kernel to image size so broad patches don't self-cancel
+        bg_k = max(31, int(round(img_min * 0.35)) | 1)
         smooth = cv2.GaussianBlur(gray, (3, 3), 0)
-        bg = cv2.GaussianBlur(gray, (65, 65), 0)
+        bg = cv2.GaussianBlur(gray, (bg_k, bg_k), 0)
         diff = cv2.absdiff(smooth, bg)
 
         # Threshold cleanly separates true surface anomalies from normal rolling grain
-        _, thresh = cv2.threshold(diff, 24, 255, cv2.THRESH_BINARY)
+        _, thresh = cv2.threshold(diff, 21, 255, cv2.THRESH_BINARY)
         edges = cv2.Canny(smooth, 45, 130)
 
-        dilate_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
-        mask = cv2.dilate(thresh, dilate_kernel, iterations=2)
-        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, dilate_kernel)
+        # Scale-invariant elliptical clustering kernel
+        cluster_k = max(5, int(round(img_min * 0.024)) | 1)
+        cluster_kernel = cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE, (cluster_k, cluster_k)
+        )
+        mask = cv2.dilate(thresh, cluster_kernel, iterations=2)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cluster_kernel)
 
         contours, _ = cv2.findContours(
             mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
         )
 
         raw_candidates: list[dict[str, Any]] = []
-        min_area = max(120.0, img_area * 0.0003)
+        min_area = img_area * 0.0004
         max_area = img_area * 0.55
+        min_dim_px = max(6, int(round(img_min * 0.015)))
+        pad = max(2, int(round(img_min * 0.008)))
 
         for cnt in contours:
             area = cv2.contourArea(cnt)
@@ -234,20 +487,27 @@ class SteelDefectDetector:
                 continue
 
             x, y, bw, bh = cv2.boundingRect(cnt)
-            # Ignore thin border artifacts
-            if bw < 10 or bh < 10:
+            if bw < min_dim_px or bh < min_dim_px:
                 continue
 
-            pad = 4
             x1 = max(0, x - pad)
             y1 = max(0, y - pad)
             x2 = min(w, x + bw + pad)
             y2 = min(h, y + bh + pad)
 
+            # Reject faint rolling-grain noise on small regions; allow broad low-contrast patches
+            peak_diff = int(np.max(diff[y1:y2, x1:x2]))
+            box_area_ratio = float((x2 - x1) * (y2 - y1)) / img_area
+            if box_area_ratio < 0.008 and peak_diff < 30:
+                continue
+
             gray_roi = gray[y1:y2, x1:x2]
+            bg_roi = bg[y1:y2, x1:x2]
+            thresh_roi = thresh[y1:y2, x1:x2]
             edges_roi = edges[y1:y2, x1:x2]
+
             class_name, conf = self._classify_contour_region(
-                gray_roi, edges_roi, bw, bh, area
+                gray_roi, bg_roi, thresh_roi, edges_roi, cnt, bw, bh, w, h
             )
 
             if conf < conf_threshold:
@@ -269,44 +529,74 @@ class SteelDefectDetector:
                 }
             )
 
-        # Keep top detections sorted by confidence, limiting clutter
-        raw_candidates.sort(key=lambda d: d["confidence"], reverse=True)
-        return raw_candidates[:15]
+        merged = self._merge_adjacent_same_class_boxes(raw_candidates, w, h)
+        deduped = self._apply_nms(merged, iou_threshold=0.30)
+        return deduped[:15]
 
     def _draw_annotations(
         self, image_bgr: np.ndarray, detections: list[dict[str, Any]]
     ) -> np.ndarray:
-        """Render industrial bounding boxes and confidence labels onto a copy of the image."""
+        """Render bounding boxes with collision-aware, image-clamped label badges."""
         annotated = image_bgr.copy()
         h, w = annotated.shape[:2]
         thickness = max(2, int(round(min(w, h) / 320)))
-        font_scale = max(0.48, min(w, h) / 1100.0)
+        font_scale = max(0.46, min(w, h) / 1150.0)
 
+        # Draw all bounding boxes first so labels always sit cleanly on top
+        for det in detections:
+            x1, y1, x2, y2 = [int(round(v)) for v in det["bbox"]]
+            color = CLASS_COLORS_BGR.get(det["class_name"], (11, 158, 245))
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, thickness)
+
+        placed_labels: list[tuple[int, int, int, int]] = []
         for det in detections:
             x1, y1, x2, y2 = [int(round(v)) for v in det["bbox"]]
             cls_name = det["class_name"]
             conf_pct = det["confidence"] * 100.0
             color = CLASS_COLORS_BGR.get(cls_name, (11, 158, 245))
 
-            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, thickness)
-
             label = f"{cls_name} {conf_pct:.1f}%"
             (tw, th), baseline = cv2.getTextSize(
                 label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, 1
             )
-            label_y1 = max(0, y1 - th - baseline - 8)
-            label_y2 = max(th + baseline + 8, y1)
-            cv2.rectangle(
-                annotated,
-                (x1, label_y1),
-                (min(w, x1 + tw + 10), label_y2),
-                color,
-                -1,
-            )
+            lw = tw + 10
+            lh = th + baseline + 8
+
+            # Candidate label positions: above, below, top-right, bottom-right, inside
+            raw_candidates = [
+                (x1, y1 - lh),
+                (x1, y2 + 2),
+                (x2 - lw, y1 - lh),
+                (x2 - lw, y2 + 2),
+                (x1 + 2, y1 + 2),
+                (x1 + 2, y2 - lh - 2),
+            ]
+
+            best_rect: tuple[int, int, int, int] | None = None
+            best_overlap = 10**9
+            for cx, cy in raw_candidates:
+                lx1 = max(0, min(w - lw, cx))
+                ly1 = max(0, min(h - lh, cy))
+                rect = (lx1, ly1, lx1 + lw, ly1 + lh)
+                overlap = sum(
+                    self._rect_overlap_area(rect, prev) for prev in placed_labels
+                )
+                if overlap == 0:
+                    best_rect = rect
+                    break
+                if overlap < best_overlap:
+                    best_overlap = overlap
+                    best_rect = rect
+
+            assert best_rect is not None
+            lx1, ly1, lx2, ly2 = best_rect
+            placed_labels.append(best_rect)
+
+            cv2.rectangle(annotated, (lx1, ly1), (lx2, ly2), color, -1)
             cv2.putText(
                 annotated,
                 label,
-                (x1 + 5, label_y2 - baseline - 3),
+                (lx1 + 5, ly2 - baseline - 3),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 font_scale,
                 (11, 15, 25),
