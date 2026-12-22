@@ -1,0 +1,261 @@
+"""FastAPI backend server for SteelSight AI industrial surface defect inspection."""
+
+from __future__ import annotations
+
+import shutil
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+try:
+    from .database import (
+        delete_inspection,
+        get_analytics,
+        get_inspection_by_id,
+        get_inspections,
+        init_db,
+        save_inspection,
+    )
+    from .detector import NEU_DEFECT_CLASSES, SteelDefectDetector
+    from .report_generator import generate_inspection_pdf
+    from .sample_generator import SAMPLE_CATALOG, SAMPLES_DIR, generate_samples
+except ImportError:
+    from database import (
+        delete_inspection,
+        get_analytics,
+        get_inspection_by_id,
+        get_inspections,
+        init_db,
+        save_inspection,
+    )
+    from detector import NEU_DEFECT_CLASSES, SteelDefectDetector
+    from report_generator import generate_inspection_pdf
+    from sample_generator import SAMPLE_CATALOG, SAMPLES_DIR, generate_samples
+
+BASE_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BASE_DIR.parent
+FRONTEND_DIR = PROJECT_ROOT / "frontend"
+UPLOADS_DIR = BASE_DIR / "uploads"
+ANNOTATED_DIR = BASE_DIR / "annotated"
+REPORTS_DIR = BASE_DIR / "reports"
+
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+detector: SteelDefectDetector | None = None
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize SQLite schema, sample steel images, and YOLOv8 detector."""
+    global detector
+    for directory in (UPLOADS_DIR, ANNOTATED_DIR, REPORTS_DIR, SAMPLES_DIR):
+        directory.mkdir(parents=True, exist_ok=True)
+    init_db()
+    generate_samples(force=False)
+    detector = SteelDefectDetector()
+    yield
+
+
+app = FastAPI(
+    title="SteelSight AI API",
+    description="Industrial steel surface defect detection powered by YOLOv8 and FastAPI.",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Ensure directories exist before mounting StaticFiles
+for _dir in (UPLOADS_DIR, ANNOTATED_DIR, SAMPLES_DIR):
+    _dir.mkdir(parents=True, exist_ok=True)
+
+app.mount("/media/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+app.mount("/media/annotated", StaticFiles(directory=str(ANNOTATED_DIR)), name="annotated")
+app.mount("/media/samples", StaticFiles(directory=str(SAMPLES_DIR)), name="samples")
+if FRONTEND_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+
+def _serialize_inspection(record: dict[str, Any]) -> dict[str, Any]:
+    """Attach public media URLs to an inspection database record."""
+    orig_name = Path(record["original_image_path"]).name
+    ann_name = Path(record["annotated_image_path"]).name
+    record["original_image_url"] = f"/media/uploads/{orig_name}"
+    record["annotated_image_url"] = f"/media/annotated/{ann_name}"
+    return record
+
+
+@app.get("/", include_in_schema=False)
+async def serve_frontend() -> FileResponse:
+    """Serve the SteelSight AI single-page web application."""
+    index_path = FRONTEND_DIR / "index.html"
+    if not index_path.exists():
+        raise HTTPException(status_code=404, detail="Frontend index.html not found.")
+    return FileResponse(str(index_path))
+
+
+@app.get("/api/health")
+async def health_check() -> dict[str, Any]:
+    """Return service health and active YOLOv8 / Demo Mode status."""
+    assert detector is not None
+    return {
+        "status": "online",
+        "service": "SteelSight AI",
+        **detector.get_status(),
+    }
+
+
+@app.get("/api/samples")
+async def list_samples() -> list[dict[str, str]]:
+    """Return built-in synthetic steel sheet samples for one-click inspection."""
+    generate_samples(force=False)
+    items = []
+    for sample in SAMPLE_CATALOG:
+        path = SAMPLES_DIR / sample["filename"]
+        if path.exists():
+            items.append(
+                {
+                    **sample,
+                    "url": f"/media/samples/{sample['filename']}",
+                }
+            )
+    return items
+
+
+@app.post("/api/inspect")
+async def run_inspection(
+    file: UploadFile | None = File(default=None),
+    sample_name: str | None = Form(default=None),
+    confidence: float = Form(default=0.25),
+    batch_id: str = Form(default="BATCH-2026-001"),
+    coil_number: str = Form(default="COIL-A104"),
+    line_id: str = Form(default="LINE-CRM-02"),
+    inspector_name: str = Form(default="QA Operator"),
+) -> dict[str, Any]:
+    """Run YOLOv8 defect detection on an uploaded image or built-in sample."""
+    assert detector is not None
+    conf_clamped = max(0.05, min(0.95, float(confidence)))
+    uid = f"INSP-{uuid.uuid4().hex[:8].upper()}"
+
+    if file is not None and file.filename:
+        ext = Path(file.filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file format '{ext}'. Allowed: {', '.join(sorted(ALLOWED_EXTENSIONS))}",
+            )
+        safe_filename = f"{uid}_{Path(file.filename).name}"
+        upload_path = UPLOADS_DIR / safe_filename
+        with upload_path.open("wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+        display_filename = file.filename
+    elif sample_name:
+        sample_path = (SAMPLES_DIR / Path(sample_name).name).resolve()
+        if not sample_path.exists() or sample_path.parent != SAMPLES_DIR.resolve():
+            raise HTTPException(status_code=404, detail="Requested sample image not found.")
+        safe_filename = f"{uid}_{sample_path.name}"
+        upload_path = UPLOADS_DIR / safe_filename
+        shutil.copyfile(sample_path, upload_path)
+        display_filename = sample_path.name
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload an image file or select a sample steel sheet.",
+        )
+
+    annotated_path = ANNOTATED_DIR / f"{uid}_annotated.png"
+    try:
+        result = detector.inspect(
+            image_path=upload_path,
+            annotated_output_path=annotated_path,
+            conf_threshold=conf_clamped,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    saved = save_inspection(
+        inspection_uid=uid,
+        batch_id=batch_id.strip() or "BATCH-UNSPECIFIED",
+        coil_number=coil_number.strip() or "COIL-UNSPECIFIED",
+        line_id=line_id.strip() or "LINE-01",
+        inspector_name=inspector_name.strip() or "QA Operator",
+        filename=display_filename,
+        original_image_path=str(upload_path),
+        annotated_image_path=str(annotated_path),
+        confidence_threshold=conf_clamped,
+        inference_time_ms=result["inference_time_ms"],
+        model_mode=result["model_mode"],
+        status=result["status"],
+        max_severity=result["max_severity"],
+        detections=result["detections"],
+    )
+    payload = _serialize_inspection(saved)
+    payload["annotated_image_base64"] = result["annotated_image_base64"]
+    return payload
+
+
+@app.get("/api/inspections")
+async def list_inspections(
+    status: str | None = Query(default=None),
+    defect_class: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+) -> list[dict[str, Any]]:
+    """Fetch persisted inspection history with optional filters."""
+    records = get_inspections(
+        status_filter=status,
+        defect_class=defect_class,
+        search_query=search,
+    )
+    return [_serialize_inspection(r) for r in records]
+
+
+@app.get("/api/inspections/{inspection_id}")
+async def get_single_inspection(inspection_id: int) -> dict[str, Any]:
+    """Fetch a single inspection record by ID."""
+    record = get_inspection_by_id(inspection_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Inspection record not found.")
+    return _serialize_inspection(record)
+
+
+@app.delete("/api/inspections/{inspection_id}")
+async def remove_inspection(inspection_id: int) -> dict[str, str]:
+    """Delete an inspection record by ID."""
+    deleted = delete_inspection(inspection_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Inspection record not found.")
+    return {"status": "deleted"}
+
+
+@app.get("/api/analytics")
+async def analytics_summary() -> dict[str, Any]:
+    """Return aggregate inspection KPIs and per-class defect counts."""
+    return get_analytics(NEU_DEFECT_CLASSES)
+
+
+@app.get("/api/report/{inspection_id}")
+async def download_pdf_report(inspection_id: int) -> FileResponse:
+    """Generate and download a formatted PDF QA inspection report."""
+    record = get_inspection_by_id(inspection_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Inspection record not found.")
+
+    pdf_path = REPORTS_DIR / f"SteelSight_QA_{record['inspection_uid']}.pdf"
+    generate_inspection_pdf(record, pdf_path)
+    return FileResponse(
+        path=str(pdf_path),
+        media_type="application/pdf",
+        filename=pdf_path.name,
+    )
