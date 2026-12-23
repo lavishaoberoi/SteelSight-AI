@@ -94,7 +94,7 @@ async function loadHealthStatus() {
     const data = await res.json();
     const isCustom = Boolean(data.is_custom_model);
     badge.innerHTML = isCustom
-      ? `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-emerald-300">Custom YOLOv8 (best.pt)</span>`
+      ? `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-emerald-300">YOLOv8 Active (${data.model_mode})</span>`
       : `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span class="text-amber-300">Demo Mode (OpenCV Fallback)</span>`;
   } catch {
     badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span><span class="text-red-400">Backend Offline</span>`;

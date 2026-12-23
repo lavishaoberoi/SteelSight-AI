@@ -45,7 +45,7 @@ UPLOADS_DIR = BASE_DIR / "uploads"
 ANNOTATED_DIR = BASE_DIR / "annotated"
 REPORTS_DIR = BASE_DIR / "reports"
 
-ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+ALLOWED_EXTENSIONS = {".avif", ".bmp", ".jpeg", ".jpg", ".png", ".webp"}
 
 detector: SteelDefectDetector | None = None
 

@@ -12,8 +12,7 @@ import numpy as np
 
 BASE_DIR = Path(__file__).resolve().parent
 MODELS_DIR = BASE_DIR / "models"
-BEST_WEIGHTS_PATH = MODELS_DIR / "best.pt"
-FALLBACK_WEIGHTS_PATH = MODELS_DIR / "yolov8n.pt"
+BEST_ONNX_PATH = MODELS_DIR / "best.onnx"
 
 # NEU-DET Standard 6 Steel Surface Defect Classes
 NEU_DEFECT_CLASSES: list[str] = [
@@ -63,35 +62,64 @@ def compute_severity(
 
 
 class SteelDefectDetector:
-    """Manages YOLOv8 weight loading, inference, OpenCV fallback, and box rendering."""
+    """Manages YOLOv8 ONNX weight loading, inference, OpenCV fallback, and box rendering."""
 
     def __init__(self) -> None:
-        self.model: Any = None
+        self.session: Any = None
+        self.input_name: str = "images"
+        self.output_name: str = "output0"
+        self.input_size: tuple[int, int] = (640, 640)
         self.model_mode: str = "Demo Mode"
         self.is_custom_model: bool = False
-        self.ultralytics_available: bool = False
+        self.onnx_available: bool = False
+        self.active_weights_path: Path | None = None
+        self.model_classes: list[str] = []
+        self.load_error: str | None = None
         self._load_model()
 
+    def _find_onnx_weights(self) -> Path | None:
+        """Locate best.onnx or any .onnx weight file in backend/models/."""
+        if BEST_ONNX_PATH.exists():
+            return BEST_ONNX_PATH
+        if MODELS_DIR.exists():
+            for onnx_file in sorted(MODELS_DIR.glob("*.onnx")):
+                return onnx_file
+        return None
+
     def _load_model(self) -> None:
-        """Load custom best.pt if present; otherwise activate Demo Mode."""
+        """Load custom YOLOv8 .onnx weights with onnxruntime; otherwise activate Demo Mode."""
         try:
-            from ultralytics import YOLO  # type: ignore
+            import onnxruntime as ort  # type: ignore
 
-            self.ultralytics_available = True
-            if BEST_WEIGHTS_PATH.exists():
-                self.model = YOLO(str(BEST_WEIGHTS_PATH))
-                self.model_mode = "Custom YOLOv8 (best.pt)"
+            self.onnx_available = True
+            weights_path = self._find_onnx_weights()
+            if weights_path is not None:
+                self.session = ort.InferenceSession(
+                    str(weights_path), providers=["CPUExecutionProvider"]
+                )
+                inp = self.session.get_inputs()[0]
+                out = self.session.get_outputs()[0]
+                self.input_name = inp.name
+                self.output_name = out.name
+                if (
+                    len(inp.shape) == 4
+                    and isinstance(inp.shape[2], int)
+                    and isinstance(inp.shape[3], int)
+                ):
+                    self.input_size = (inp.shape[2], inp.shape[3])
+                self.active_weights_path = weights_path
+                self.model_classes = list(NEU_DEFECT_CLASSES)
+                self.model_mode = "YOLOv8 (NEU-DET ONNX)"
                 self.is_custom_model = True
+                self.load_error = None
                 return
+        except Exception as exc:
+            self.onnx_available = False
+            self.session = None
+            self.load_error = str(exc)
 
-            if FALLBACK_WEIGHTS_PATH.exists():
-                # Keep yolov8n.pt loaded for runtime readiness, but use NEU-DET
-                # OpenCV localization in Demo Mode so steel classes are accurate.
-                self.model = YOLO(str(FALLBACK_WEIGHTS_PATH))
-        except Exception:
-            self.ultralytics_available = False
-            self.model = None
-
+        self.active_weights_path = None
+        self.model_classes = []
         self.model_mode = "Demo Mode"
         self.is_custom_model = False
 
@@ -100,60 +128,122 @@ class SteelDefectDetector:
         return {
             "model_mode": self.model_mode,
             "is_custom_model": self.is_custom_model,
-            "ultralytics_available": self.ultralytics_available,
-            "weights_path": str(BEST_WEIGHTS_PATH),
-            "weights_present": BEST_WEIGHTS_PATH.exists(),
+            "onnx_available": self.onnx_available,
+            "weights_path": str(self.active_weights_path or BEST_ONNX_PATH),
+            "weights_present": self.active_weights_path is not None,
+            "model_classes": self.model_classes,
+            "load_error": self.load_error,
             "classes": NEU_DEFECT_CLASSES,
         }
 
-    def _map_yolo_class_name(self, raw_name: str, class_idx: int) -> str:
-        """Map a YOLOv8 class label to one of the 6 NEU-DET defect classes."""
-        normalized = raw_name.strip().lower().replace(" ", "_")
-        if normalized in NEU_DEFECT_CLASSES:
-            return normalized
-        return NEU_DEFECT_CLASSES[class_idx % len(NEU_DEFECT_CLASSES)]
+    @staticmethod
+    def _letterbox(
+        image_bgr: np.ndarray, new_shape: tuple[int, int] = (640, 640)
+    ) -> tuple[np.ndarray, float, tuple[float, float]]:
+        """Resize and pad image to target shape while preserving aspect ratio."""
+        h, w = image_bgr.shape[:2]
+        new_h, new_w = new_shape
+        ratio = min(new_h / h, new_w / w)
+        unpad_w = int(round(w * ratio))
+        unpad_h = int(round(h * ratio))
+        dw = (new_w - unpad_w) / 2.0
+        dh = (new_h - unpad_h) / 2.0
 
-    def _run_custom_yolo(
+        if (w, h) != (unpad_w, unpad_h):
+            resized = cv2.resize(
+                image_bgr, (unpad_w, unpad_h), interpolation=cv2.INTER_LINEAR
+            )
+        else:
+            resized = image_bgr
+
+        top = int(round(dh - 0.1))
+        bottom = int(round(dh + 0.1))
+        left = int(round(dw - 0.1))
+        right = int(round(dw + 0.1))
+        padded = cv2.copyMakeBorder(
+            resized, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(114, 114, 114)
+        )
+        return padded, ratio, (left, top)
+
+    def _run_onnx_yolo(
         self, image_bgr: np.ndarray, conf_threshold: float
     ) -> list[dict[str, Any]]:
-        """Run inference using the loaded custom YOLOv8 model."""
-        h, w = image_bgr.shape[:2]
-        img_area = float(max(h * w, 1))
-        results = self.model.predict(
-            source=image_bgr, conf=conf_threshold, verbose=False
+        """Run YOLOv8 inference using onnxruntime and decode [1, 10, 8400] output."""
+        orig_h, orig_w = image_bgr.shape[:2]
+        img_area = float(max(orig_h * orig_w, 1))
+
+        padded, ratio, (pad_x, pad_y) = self._letterbox(image_bgr, self.input_size)
+        rgb = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB)
+        blob = np.ascontiguousarray(
+            np.transpose(rgb.astype(np.float32) / 255.0, (2, 0, 1))[None, ...]
         )
+
+        raw_out = self.session.run([self.output_name], {self.input_name: blob})[0]
+        preds = np.squeeze(raw_out, axis=0)
+        if preds.ndim == 2 and preds.shape[0] == 4 + len(NEU_DEFECT_CLASSES):
+            preds = preds.T  # [10, 8400] -> [8400, 10]
+
+        scores_matrix = preds[:, 4 : 4 + len(NEU_DEFECT_CLASSES)]
+        class_ids = np.argmax(scores_matrix, axis=1)
+        confidences = scores_matrix[np.arange(len(preds)), class_ids]
+
+        valid_mask = confidences >= conf_threshold
+        if not np.any(valid_mask):
+            return []
+
+        filtered_boxes = preds[valid_mask, :4]
+        filtered_confs = confidences[valid_mask]
+        filtered_cls = class_ids[valid_mask]
+
+        cx = filtered_boxes[:, 0]
+        cy = filtered_boxes[:, 1]
+        bw = filtered_boxes[:, 2]
+        bh = filtered_boxes[:, 3]
+
+        x1 = np.clip((cx - bw / 2.0 - pad_x) / ratio, 0.0, float(orig_w))
+        y1 = np.clip((cy - bh / 2.0 - pad_y) / ratio, 0.0, float(orig_h))
+        x2 = np.clip((cx + bw / 2.0 - pad_x) / ratio, 0.0, float(orig_w))
+        y2 = np.clip((cy + bh / 2.0 - pad_y) / ratio, 0.0, float(orig_h))
+
+        nms_boxes = [
+            [float(bx1), float(by1), float(bx2 - bx1), float(by2 - by1)]
+            for bx1, by1, bx2, by2 in zip(x1, y1, x2, y2)
+        ]
+        nms_scores = [float(c) for c in filtered_confs]
+
+        indices = cv2.dnn.NMSBoxes(nms_boxes, nms_scores, conf_threshold, 0.45)
+        if len(indices) == 0:
+            return []
+
         detections: list[dict[str, Any]] = []
-        if not results:
-            return detections
+        for idx in np.array(indices).flatten().tolist():
+            bx1 = float(x1[idx])
+            by1 = float(y1[idx])
+            bx2 = float(x2[idx])
+            by2 = float(y2[idx])
+            if bx2 <= bx1 or by2 <= by1:
+                continue
 
-        boxes = results[0].boxes
-        names = results[0].names or {}
-        if boxes is None:
-            return detections
+            cls_idx = int(filtered_cls[idx])
+            class_name = NEU_DEFECT_CLASSES[cls_idx]
+            conf = float(filtered_confs[idx])
+            area_ratio = max((bx2 - bx1) * (by2 - by1), 0.0) / img_area
 
-        for box in boxes:
-            xyxy = box.xyxy[0].tolist()
-            conf = float(box.conf[0].item())
-            cls_idx = int(box.cls[0].item())
-            raw_name = str(names.get(cls_idx, NEU_DEFECT_CLASSES[cls_idx % 6]))
-            class_name = self._map_yolo_class_name(raw_name, cls_idx)
-
-            x1, y1, x2, y2 = [float(v) for v in xyxy]
-            area_ratio = max((x2 - x1) * (y2 - y1), 0.0) / img_area
             detections.append(
                 {
                     "class_name": class_name,
                     "confidence": round(conf, 4),
                     "severity": compute_severity(class_name, conf, area_ratio),
-                    "bbox": [round(x1, 1), round(y1, 1), round(x2, 1), round(y2, 1)],
+                    "bbox": [round(bx1, 1), round(by1, 1), round(bx2, 1), round(by2, 1)],
                     "norm_bbox": [
-                        round(x1 / w, 4),
-                        round(y1 / h, 4),
-                        round(x2 / w, 4),
-                        round(y2 / h, 4),
+                        round(bx1 / orig_w, 4),
+                        round(by1 / orig_h, 4),
+                        round(bx2 / orig_w, 4),
+                        round(by2 / orig_h, 4),
                     ],
                 }
             )
+        detections.sort(key=lambda d: d["confidence"], reverse=True)
         return detections
 
     @staticmethod
@@ -605,6 +695,22 @@ class SteelDefectDetector:
             )
         return annotated
 
+    @staticmethod
+    def _load_image_bgr(image_path: Path) -> np.ndarray | None:
+        """Load an image as BGR NumPy array, using Pillow for .avif or unsupported formats."""
+        if image_path.suffix.lower() != ".avif":
+            img = cv2.imread(str(image_path))
+            if img is not None:
+                return img
+        try:
+            from PIL import Image
+
+            with Image.open(image_path) as pil_img:
+                rgb = np.array(pil_img.convert("RGB"))
+            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        except Exception:
+            return None
+
     def inspect(
         self,
         image_path: Path,
@@ -612,13 +718,13 @@ class SteelDefectDetector:
         conf_threshold: float = 0.25,
     ) -> dict[str, Any]:
         """Run steel surface defect detection and save the annotated image."""
-        image_bgr = cv2.imread(str(image_path))
+        image_bgr = self._load_image_bgr(image_path)
         if image_bgr is None:
             raise ValueError(f"Unable to decode image file: {image_path}")
 
         start_ns = time.perf_counter_ns()
-        if self.is_custom_model and self.model is not None:
-            detections = self._run_custom_yolo(image_bgr, conf_threshold)
+        if self.is_custom_model and self.session is not None:
+            detections = self._run_onnx_yolo(image_bgr, conf_threshold)
         else:
             detections = self._run_demo_opencv(image_bgr, conf_threshold)
         elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
