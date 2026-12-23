@@ -12,24 +12,24 @@ SAMPLES_DIR = BASE_DIR / "samples"
 
 SAMPLE_CATALOG = [
     {
-        "filename": "sample_scratches_inclusion.png",
-        "title": "Cold-Rolled Sheet #A1",
-        "subtitle": "Linear Scratches & Slag Inclusion",
+        "filename": "scratches_241.jpg",
+        "title": "NEU-DET Scratches #241",
+        "subtitle": "Linear Mechanical Abrasion",
     },
     {
-        "filename": "sample_crazing_scale.png",
-        "title": "Hot-Rolled Coil #B4",
-        "subtitle": "Crazing Network & Rolled-in Scale",
+        "filename": "patches_241.jpg",
+        "title": "NEU-DET Patches #241",
+        "subtitle": "Surface Oxidation & Discoloration",
     },
     {
-        "filename": "sample_pitted_patches.png",
-        "title": "Galvanized Strip #C7",
-        "subtitle": "Pitted Surface & Oxidation Patches",
+        "filename": "inclusion_241.jpg",
+        "title": "NEU-DET Inclusion #241",
+        "subtitle": "Embedded Non-Metallic Slag",
     },
     {
-        "filename": "sample_clean_sheet.png",
-        "title": "Prime Grade Sheet #P0",
-        "subtitle": "Clean Surface (Expected PASS)",
+        "filename": "pitted_surface_241.jpg",
+        "title": "NEU-DET Pitted #241",
+        "subtitle": "Localized Surface Pitting",
     },
 ]
 
