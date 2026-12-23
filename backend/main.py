@@ -52,12 +52,11 @@ detector: SteelDefectDetector | None = None
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize SQLite schema, sample steel images, and YOLOv8 detector."""
+    """Initialize SQLite schema and YOLOv8 ONNX detector."""
     global detector
     for directory in (UPLOADS_DIR, ANNOTATED_DIR, REPORTS_DIR, SAMPLES_DIR):
         directory.mkdir(parents=True, exist_ok=True)
     init_db()
-    generate_samples(force=False)
     detector = SteelDefectDetector()
     yield
 
@@ -119,18 +118,30 @@ async def health_check() -> dict[str, Any]:
 
 @app.get("/api/samples")
 async def list_samples() -> list[dict[str, str]]:
-    """Return built-in synthetic steel sheet samples for one-click inspection."""
-    generate_samples(force=False)
-    items = []
-    for sample in SAMPLE_CATALOG:
-        path = SAMPLES_DIR / sample["filename"]
-        if path.exists():
-            items.append(
-                {
-                    **sample,
-                    "url": f"/media/samples/{sample['filename']}",
-                }
-            )
+    """Return steel sheet sample images from backend/samples/ for one-click inspection."""
+    catalog_by_name = {s["filename"]: s for s in SAMPLE_CATALOG}
+    items: list[dict[str, str]] = []
+    if not SAMPLES_DIR.exists():
+        return items
+    for path in sorted(SAMPLES_DIR.iterdir()):
+        if not path.is_file() or path.suffix.lower() not in ALLOWED_EXTENSIONS:
+            continue
+        meta = catalog_by_name.get(path.name)
+        if meta:
+            title = meta["title"]
+            subtitle = meta["subtitle"]
+        else:
+            stem = path.stem.replace("_", " ").replace("-", " ").title()
+            title = stem
+            subtitle = "NEU-DET Real Steel Sample"
+        items.append(
+            {
+                "filename": path.name,
+                "title": title,
+                "subtitle": subtitle,
+                "url": f"/media/samples/{path.name}",
+            }
+        )
     return items
 
 
@@ -138,7 +149,7 @@ async def list_samples() -> list[dict[str, str]]:
 async def run_inspection(
     file: UploadFile | None = File(default=None),
     sample_name: str | None = Form(default=None),
-    confidence: float = Form(default=0.25),
+    confidence: float = Form(default=0.18),
     batch_id: str = Form(default="BATCH-2026-001"),
     coil_number: str = Form(default="COIL-A104"),
     line_id: str = Form(default="LINE-CRM-02"),

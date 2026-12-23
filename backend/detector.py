@@ -211,7 +211,9 @@ class SteelDefectDetector:
         ]
         nms_scores = [float(c) for c in filtered_confs]
 
-        indices = cv2.dnn.NMSBoxes(nms_boxes, nms_scores, conf_threshold, 0.45)
+        indices = cv2.dnn.NMSBoxesBatched(
+            nms_boxes, nms_scores, filtered_cls.tolist(), conf_threshold, 0.42
+        )
         if len(indices) == 0:
             return []
 
@@ -626,11 +628,11 @@ class SteelDefectDetector:
     def _draw_annotations(
         self, image_bgr: np.ndarray, detections: list[dict[str, Any]]
     ) -> np.ndarray:
-        """Render bounding boxes with collision-aware, image-clamped label badges."""
+        """Render bounding boxes with collision-aware, image-clamped compact label badges."""
         annotated = image_bgr.copy()
         h, w = annotated.shape[:2]
-        thickness = max(2, int(round(min(w, h) / 320)))
-        font_scale = max(0.46, min(w, h) / 1150.0)
+        thickness = max(2, int(round(min(w, h) / 340)))
+        font_scale = max(0.40, min(w, h) / 1350.0)
 
         # Draw all bounding boxes first so labels always sit cleanly on top
         for det in detections:
@@ -645,12 +647,12 @@ class SteelDefectDetector:
             conf_pct = det["confidence"] * 100.0
             color = CLASS_COLORS_BGR.get(cls_name, (11, 158, 245))
 
-            label = f"{cls_name} {conf_pct:.1f}%"
+            label = f"{cls_name} {conf_pct:.0f}%"
             (tw, th), baseline = cv2.getTextSize(
                 label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, 1
             )
-            lw = tw + 10
-            lh = th + baseline + 8
+            lw = tw + 8
+            lh = th + baseline + 6
 
             # Candidate label positions: above, below, top-right, bottom-right, inside
             raw_candidates = [
@@ -715,7 +717,7 @@ class SteelDefectDetector:
         self,
         image_path: Path,
         annotated_output_path: Path,
-        conf_threshold: float = 0.25,
+        conf_threshold: float = 0.18,
     ) -> dict[str, Any]:
         """Run steel surface defect detection and save the annotated image."""
         image_bgr = self._load_image_bgr(image_path)
