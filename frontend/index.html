@@ -31,7 +31,7 @@
       },
     };
   </script>
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
 </head>
 
 <body class="min-h-screen flex flex-col bg-[#0B0F19] text-slate-100">
@@ -102,35 +102,43 @@
           <div class="absolute -left-24 -bottom-24 w-72 h-72 bg-blue-500/10 rounded-full blur-3xl pointer-events-none">
           </div>
 
-          <div class="relative max-w-3xl space-y-6">
-            <div
-              class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono">
-              <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-              <span>AUTOMATED COIL &amp; SHEET SURFACE QA</span>
+          <div class="hero-layout">
+            <div class="hero-content-col space-y-6">
+              <div
+                class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono">
+                <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                <span>AUTOMATED COIL &amp; SHEET SURFACE QA</span>
+              </div>
+
+              <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight">
+                Real-Time YOLOv8 Surface Defect Detection for Steel Manufacturing
+              </h1>
+
+              <p class="text-slate-300 text-base sm:text-lg leading-relaxed">
+                Detect, localize, and classify critical steel strip surface defects across 6 NEU-DET industrial
+                categories—complete with automated PASS/FAIL disposition, SQLite audit logging, and instant PDF QA
+                reports.
+              </p>
+
+              <div class="flex flex-wrap items-center gap-4 pt-2">
+                <button onclick="switchView('workspace')"
+                  class="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0F19] font-semibold text-sm transition shadow-lg shadow-amber-500/20">
+                  <span>Launch Inspection Workspace</span>
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                  </svg>
+                </button>
+                <button onclick="switchView('guide')"
+                  class="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#1F2937] hover:bg-slate-700 text-slate-200 font-medium text-sm border border-slate-700 transition">
+                  <span>NEU-DET Defect Reference</span>
+                </button>
+              </div>
             </div>
 
-            <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-tight">
-              Real-Time YOLOv8 Surface Defect Detection for Steel Manufacturing
-            </h1>
-
-            <p class="text-slate-300 text-base sm:text-lg leading-relaxed">
-              Detect, localize, and classify critical steel strip surface defects across 6 NEU-DET industrial
-              categories—complete with automated PASS/FAIL disposition, SQLite audit logging, and instant PDF QA
-              reports.
-            </p>
-
-            <div class="flex flex-wrap items-center gap-4 pt-2">
-              <button onclick="switchView('workspace')"
-                class="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0F19] font-semibold text-sm transition shadow-lg shadow-amber-500/20">
-                <span>Launch Inspection Workspace</span>
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
-                </svg>
-              </button>
-              <button onclick="switchView('guide')"
-                class="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#1F2937] hover:bg-slate-700 text-slate-200 font-medium text-sm border border-slate-700 transition">
-                <span>NEU-DET Defect Reference</span>
-              </button>
+            <div class="hero-visual-col">
+              <div class="hero-visual-wrapper">
+                <img src="/static/assets/hero-inspection.png" alt="YOLOv8 Steel Surface Inspection Visualization" class="hero-visual-img" />
+              </div>
             </div>
           </div>
         </div>

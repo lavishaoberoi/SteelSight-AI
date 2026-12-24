@@ -277,3 +277,66 @@ tr.det-row-active {
     flex-wrap: wrap;
   }
 }
+
+/* Overview hero 2-column visual layout */
+.hero-layout {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.hero-content-col {
+  flex: 1;
+  max-width: 600px;
+}
+
+.hero-visual-col {
+  flex: 1.15;
+  max-width: 600px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hero-visual-wrapper {
+  position: relative;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  overflow: visible;
+  transition: transform 0.3s ease;
+}
+
+.hero-visual-wrapper:hover {
+  transform: translateY(-4px);
+  box-shadow: none;
+}
+
+.hero-visual-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+  opacity: 0.95;
+}
+
+@media (max-width: 992px) {
+  .hero-layout {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .hero-content-col {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+  .hero-visual-col {
+    max-width: 480px;
+    margin-top: 24px;
+    align-self: center;
+  }
+}
