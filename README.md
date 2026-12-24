@@ -1,72 +1,97 @@
-# SteelSight AI — Industrial Surface Defect Inspection Platform
+# SteelSight-AI — Real-Time Steel Surface Defect Detection
 
-**SteelSight AI** is a full-stack industrial quality inspection web application for detecting, localizing, and documenting surface defects on steel sheets using **FastAPI**, **Ultralytics YOLOv8**, **OpenCV**, **SQLite**, and **fpdf2**.
+- **Live Frontend (Vercel):** https://steelsight-ai-theta.vercel.app/
+- **Live Backend API (Railway):** https://web-production-4ed41ef9.up.railway.app
+- **API Health Check:** https://web-production-4ed41ef9.up.railway.app/api/health
 
 ---
 
-## Project Structure
+## Overview & Key Features
+
+- **NEU-DET Defect Detection:** Detects, classifies, and localizes steel surface defects across 6 standard classes: `crazing`, `inclusion`, `patches`, `pitted_surface`, `rolled-in_scale`, and `scratches`.
+- **QA Disposition & Reporting:** Automated `PASS` / `FAIL` / `REVIEW REQUIRED` disposition (with domain-shift, blur, and glare checks), SQLite-backed inspection history & analytics, and downloadable PDF QA reports (`fpdf2`).
+- **ONNX Runtime Inference:** Lightweight CPU inference using `backend/models/best.onnx` (`onnxruntime` + OpenCV + NumPy) with an automatic OpenCV Demo Mode fallback if `.onnx` weights are absent.
+
+---
+
+## Production Architecture (Split Deployment)
+
+- **Frontend (Vercel):** Static HTML/CSS/JS served from `frontend/` (`Root Directory: frontend`, with `frontend/vercel.json` rewriting `/static/*`). `frontend/app.js` detects `localhost` / `127.0.0.1` automatically and routes requests to `""` locally or `https://web-production-4ed41ef9.up.railway.app` in production via `API_BASE`.
+- **Backend (Railway):** FastAPI + ONNX Runtime launched via `Procfile`:
+  ```text
+  web: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+  ```
+- **Persistent Storage:** Railway volume mounted at `/data` (`DATA_DIR=/data`) persists `steelsight.db`, `uploads/`, `annotated/`, `reports/`, and `feedback/` across redeploys.
+- **CORS:** Configured via `ALLOWED_ORIGINS` on Railway alongside local development origins (`127.0.0.1:8000`, `localhost:8000`, `localhost:5500`).
+
+---
+
+## API Endpoints
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/health` | Service health (`{"status": "ok"}`) and active ONNX / Demo Mode metadata |
+| `GET` | `/api/samples` | Lists built-in NEU-DET steel sample images in `backend/samples/` |
+| `POST` | `/api/inspect` | Runs defect detection on an uploaded image (`.jpg`, `.png`, `.bmp`, `.webp`, `.avif`) or sample |
+| `GET` | `/api/inspections` | Lists persisted inspections with optional `status`, `defect_class`, and `search` filters |
+| `GET` | `/api/inspections/{inspection_id}` | Fetches a single inspection record and its detections |
+| `DELETE` | `/api/inspections` | Clears all inspection history records (leaves feedback data untouched) |
+| `DELETE` | `/api/inspections/{inspection_id}` | Deletes a single inspection record |
+| `POST` | `/api/inspections/{inspection_id}/feedback` | Logs human-in-the-loop misdetection feedback and copies the image to `feedback/` |
+| `GET` | `/api/analytics` | Returns aggregate KPIs, pass/fail rates, average latency, and per-class defect counts |
+| `GET` | `/api/report/{inspection_id}` | Generates and downloads a formatted PDF QA inspection report |
+
+---
+
+## Environment Variables
+
+| Variable | Default (Unset) | Production (Railway) | Purpose |
+|---|---|---|---|
+| `DATA_DIR` | `backend/` (`backend/data/`, `uploads/`, `annotated/`, `reports/`) | `/data` | Directory for persistent SQLite DB (`steelsight.db`) and generated artifacts |
+| `ALLOWED_ORIGINS` | `["*"]` | `https://steelsight-ai-theta.vercel.app` | Comma-separated list of allowed CORS origins (merged with local dev origins) |
+
+---
+
+## Local Development Setup
+
+```powershell
+# 1. Create and activate virtual environment
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Start the FastAPI server from the repository root
+uvicorn backend.main:app --reload
+```
+
+Open **http://127.0.0.1:8000** in your browser (or **http://127.0.0.1:8000/docs** for Swagger UI). Switching between local development and production requires no manual URL edits.
+
+---
+
+## Repository Structure
 
 ```text
 SteelSight-AI/
 ├── backend/
-│   ├── main.py               # FastAPI server, REST endpoints, static UI serving
-│   ├── detector.py           # YOLOv8 inference engine + OpenCV Demo Mode fallback
-│   ├── database.py           # SQLite persistence & analytics queries
-│   ├── report_generator.py   # Industrial PDF QA report generator (fpdf2)
-│   ├── sample_generator.py   # Generates 4 synthetic steel sheet test images
-│   └── models/
-│       └── README.md         # Place custom NEU-DET weights here as best.pt
+│   ├── main.py               # FastAPI server, CORS, REST endpoints, static serving
+│   ├── detector.py           # YOLOv8 ONNX inference, tiling, ROI filter, OpenCV fallback
+│   ├── database.py           # SQLite persistence, migrations, and analytics queries
+│   ├── report_generator.py   # PDF QA report generator (fpdf2)
+│   ├── sample_generator.py   # Sample catalog metadata
+│   ├── models/
+│   │   ├── best.onnx         # Trained NEU-DET YOLOv8 ONNX weights
+│   │   └── README.md
+│   └── samples/              # Built-in NEU-DET sample images
 ├── frontend/
-│   ├── index.html            # Industrial dark-mode SPA (Tailwind CSS + Inter/JetBrains Mono)
-│   ├── styles.css            # Custom industrial styling & range controls
-│   └── app.js                # Inspection workspace, analytics charts, & history UI
-├── requirements.txt
+│   ├── index.html            # Single-page industrial dark-mode UI
+│   ├── styles.css            # Custom styling, scrollbars, hero layout
+│   ├── app.js                # API_BASE routing, hover overlay, history & feedback UI
+│   ├── vercel.json           # Vercel static rewrite for /static/*
+│   └── assets/
+│       └── hero-inspection.png
+├── Procfile                  # Railway start command
+├── requirements.txt          # Lightweight runtime dependencies (onnxruntime, FastAPI, OpenCV)
 └── README.md
 ```
-
----
-
-## Quick Start (Windows PowerShell)
-
-### 1. Create and Activate Virtual Environment
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
-
-*(On macOS/Linux: `python3 -m venv .venv && source .venv/bin/activate`)*
-
-### 2. Install Dependencies
-```powershell
-pip install -r requirements.txt
-```
-
-### 3. (Optional) Add Custom YOLOv8 Weights
-Place your trained NEU-DET weights at:
-```text
-backend/models/best.pt
-```
-If `best.pt` is not present, SteelSight AI automatically activates **Demo Mode** (OpenCV surface-anomaly localization + NEU-DET class mapping) so you can run end-to-end inspections immediately.
-
-### 4. Launch the Server
-```powershell
-cd backend
-uvicorn main:app --reload
-```
-
-Open your browser to:
-- **Web App:** http://127.0.0.1:8000
-- **Interactive API Docs (Swagger):** http://127.0.0.1:8000/docs
-
----
-
-## Target NEU-DET Defect Classes
-
-| Class Name | Description | Typical Severity |
-|---|---|---|
-| `crazing` | Interconnected micro-crack networks from thermal stress | HIGH / CRITICAL |
-| `inclusion` | Embedded non-metallic slag or refractory particles | HIGH / CRITICAL |
-| `patches` | Broad surface oxidation or pickling discoloration | MEDIUM |
-| `pitted_surface` | Clusters of corrosion craters or pinholes | HIGH |
-| `rolled-in_scale` | Mill oxide pressed into strip during hot rolling | MEDIUM / HIGH |
-| `scratches` | Linear mechanical abrasion from guide rolls/coilers | LOW / MEDIUM |
