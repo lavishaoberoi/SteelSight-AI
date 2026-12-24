@@ -121,3 +121,100 @@ input[type="range"].amber-slider::-webkit-slider-thumb {
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
 }
+
+/* Interactive detection hover overlay */
+.annotation-overlay {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.overlay-bbox {
+  position: absolute;
+  border: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.overlay-bbox.active {
+  border-color: var(--box-color, #f59e0b);
+  background: rgba(245, 158, 11, 0.14);
+  box-shadow: 0 0 0 1px rgba(11, 15, 25, 0.8), 0 0 12px rgba(245, 158, 11, 0.35);
+  z-index: 10;
+}
+
+.annotation-tooltip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(11, 15, 25, 0.94);
+  border: 1px solid #334155;
+  color: #f8fafc;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+tr.det-row-active {
+  background-color: rgba(245, 158, 11, 0.12) !important;
+}
+
+/* Scrollable data tables with sticky headers */
+.table-scroll {
+  overflow-y: auto;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #0b0f19;
+}
+
+.table-scroll-detections {
+  max-height: 260px;
+}
+
+.table-scroll-history {
+  max-height: 360px;
+}
+
+.table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background-color: var(--bg-card);
+  box-shadow: inset 0 -1px 0 #1f2937;
+}
+
+.table-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.table-scroll::-webkit-scrollbar-track {
+  background: #0b0f19;
+  border-radius: 999px;
+}
+
+.table-scroll::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 999px;
+}
+
+.table-scroll::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+/* Lightweight corner-bracket domain framing guide */
+.framing-corner {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-color: rgba(245, 158, 11, 0.45);
+  pointer-events: none;
+}
+
+.framing-corner.tl { top: 8px; left: 8px; border-top: 2px solid; border-left: 2px solid; border-top-left-radius: 3px; }
+.framing-corner.tr { top: 8px; right: 8px; border-top: 2px solid; border-right: 2px solid; border-top-right-radius: 3px; }
+.framing-corner.bl { bottom: 8px; left: 8px; border-bottom: 2px solid; border-left: 2px solid; border-bottom-left-radius: 3px; }
+.framing-corner.br { bottom: 8px; right: 8px; border-bottom: 2px solid; border-right: 2px solid; border-bottom-right-radius: 3px; }

@@ -203,7 +203,11 @@
                 <span class="text-[11px] font-mono text-slate-400">JPG / PNG / BMP / WEBP / AVIF</span>
               </div>
 
-              <div id="drop-zone" class="drop-zone rounded-lg p-5 text-center cursor-pointer">
+              <div id="drop-zone" class="drop-zone relative rounded-lg p-5 text-center cursor-pointer">
+                <span class="framing-corner tl"></span>
+                <span class="framing-corner tr"></span>
+                <span class="framing-corner bl"></span>
+                <span class="framing-corner br"></span>
                 <input id="file-input" type="file" accept=".jpg,.jpeg,.png,.bmp,.webp,.avif,image/avif" class="hidden" />
                 <svg class="w-8 h-8 mx-auto text-amber-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
@@ -213,6 +217,10 @@
                 <p id="selected-file-label" class="mt-2 text-xs font-mono text-blue-400 truncate"></p>
               </div>
 
+              <p class="text-[11px] text-slate-400 leading-relaxed bg-[#0B0F19]/80 border border-[#1F2937] rounded-md px-3 py-2">
+                For best accuracy: zoom in closely on a flat steel surface under even lighting (avoid floors, backgrounds, pipes, or watermarks).
+              </p>
+
               <!-- Confidence Slider -->
               <div class="pt-1 space-y-2">
                 <div class="flex items-center justify-between text-xs">
@@ -221,6 +229,12 @@
                 </div>
                 <input id="conf-slider" type="range" min="0.05" max="0.95" step="0.01" value="0.18" class="amber-slider w-full" />
               </div>
+
+              <!-- NEU-DET Grayscale + CLAHE Toggle -->
+              <label class="flex items-center justify-between gap-3 pt-1 cursor-pointer select-none">
+                <span class="text-xs text-slate-300">Normalize to grayscale (NEU-DET mode)</span>
+                <input id="normalize-grayscale" type="checkbox" checked class="w-4 h-4 accent-amber-500 rounded cursor-pointer" />
+              </label>
             </div>
 
             <!-- Sample Gallery -->
@@ -284,8 +298,10 @@
                     <span>YOLOV8 ANNOTATED</span>
                     <span id="inf-time-badge" class="text-amber-400">-- ms</span>
                   </div>
-                  <div class="aspect-[16/10] rounded-lg bg-[#0B0F19] border border-[#1F2937] flex items-center justify-center overflow-hidden">
+                  <div id="annotated-container" class="relative aspect-[16/10] rounded-lg bg-[#0B0F19] border border-[#1F2937] flex items-center justify-center overflow-hidden">
                     <img id="img-annotated" class="hidden w-full h-full object-contain" alt="Annotated steel sheet" />
+                    <div id="annotation-overlay" class="annotation-overlay hidden"></div>
+                    <div id="annotation-tooltip" class="annotation-tooltip hidden"></div>
                     <span id="placeholder-annotated" class="text-xs font-mono text-slate-500">Run inspection to view detections</span>
                   </div>
                 </div>
@@ -305,13 +321,20 @@
                   </div>
                 </div>
 
-                <button id="download-pdf-btn" disabled onclick="downloadCurrentReport()" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs transition">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                  <span>Download PDF Report</span>
-                </button>
+                <div class="flex items-center gap-2">
+                  <button id="flag-feedback-btn" disabled onclick="openFeedbackModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1F2937] hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-amber-300 border border-slate-700 font-semibold text-xs transition">
+                    <span>Flag Misdetection</span>
+                  </button>
+                  <button id="download-pdf-btn" disabled onclick="downloadCurrentReport()" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                    <span>Download PDF Report</span>
+                  </button>
+                </div>
               </div>
 
-              <div class="overflow-x-auto">
+              <div id="review-reason-banner" class="hidden rounded-md px-3.5 py-2.5 text-xs font-mono bg-amber-500/10 border border-amber-500/35 text-amber-300"></div>
+
+              <div class="table-scroll table-scroll-detections">
                 <table class="w-full text-left border-collapse">
                   <thead>
                     <tr class="border-b border-[#1F2937] text-[11px] font-mono text-slate-400 uppercase">
@@ -386,9 +409,10 @@
           <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
             <input id="filter-search" type="text" placeholder="Search Batch ID, Coil, or Inspection ID..." oninput="loadInspectionsTable()" class="md:col-span-2 px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-[#1F2937] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
             <select id="filter-status" onchange="loadInspectionsTable()" class="px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-[#1F2937] text-sm text-slate-200 focus:outline-none focus:border-amber-500">
-              <option value="ALL">All Statuses (PASS &amp; FAIL)</option>
+              <option value="ALL">All Statuses</option>
               <option value="PASS">PASS Only</option>
               <option value="FAIL">FAIL Only</option>
+              <option value="REVIEW REQUIRED">REVIEW REQUIRED</option>
             </select>
             <select id="filter-class" onchange="loadInspectionsTable()" class="px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-[#1F2937] text-sm text-slate-200 focus:outline-none focus:border-amber-500">
               <option value="ALL">All Defect Classes</option>
@@ -401,7 +425,7 @@
             </select>
           </div>
 
-          <div class="overflow-x-auto">
+          <div class="table-scroll table-scroll-history">
             <table class="w-full text-left border-collapse">
               <thead>
                 <tr class="border-b border-[#1F2937] text-[11px] font-mono text-slate-400 uppercase">
@@ -459,6 +483,47 @@
         </div>
       </div>
       <div id="modal-detections" class="text-xs font-mono text-slate-300"></div>
+    </div>
+  </div>
+
+  <!-- Feedback Modal -->
+  <div id="feedback-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="card-surface max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center justify-between border-b border-[#1F2937] pb-3">
+        <h3 class="text-base font-bold text-white">Flag Misdetection</h3>
+        <button onclick="closeFeedbackModal()" class="px-2.5 py-1 rounded bg-[#1F2937] hover:bg-slate-700 text-xs font-mono text-slate-300">CLOSE</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-[11px] font-mono text-slate-400 mb-1">ISSUE TYPE</label>
+          <select id="fb-issue-type" class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs text-white focus:outline-none focus:border-amber-500">
+            <option value="False Positive">False Positive</option>
+            <option value="Missed Defect">Missed Defect</option>
+            <option value="Wrong Class">Wrong Class</option>
+            <option value="Out-of-Domain Photo">Out-of-Domain Photo</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-mono text-slate-400 mb-1">CORRECTED CLASS (OPTIONAL)</label>
+          <select id="fb-corrected-class" class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs text-white focus:outline-none focus:border-amber-500">
+            <option value="">None / Unspecified</option>
+            <option value="crazing">crazing</option>
+            <option value="inclusion">inclusion</option>
+            <option value="patches">patches</option>
+            <option value="pitted_surface">pitted_surface</option>
+            <option value="rolled-in_scale">rolled-in_scale</option>
+            <option value="scratches">scratches</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-mono text-slate-400 mb-1">NOTE (OPTIONAL)</label>
+          <textarea id="fb-note" rows="2" placeholder="Describe what was missed or misclassified..." class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"></textarea>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeFeedbackModal()" class="px-3.5 py-2 rounded-lg bg-[#1F2937] hover:bg-slate-700 text-xs font-medium text-slate-300">Cancel</button>
+        <button id="fb-submit-btn" onclick="submitFeedback()" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0F19] font-bold text-xs">Submit Feedback</button>
+      </div>
     </div>
   </div>
 

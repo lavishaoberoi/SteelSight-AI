@@ -64,6 +64,7 @@ let selectedFile = null;
 let selectedSample = null;
 let currentInspectionId = null;
 let currentViewMode = 'side-by-side';
+let currentDetections = [];
 
 document.addEventListener('DOMContentLoaded', () => {
   initDropZone();
@@ -72,6 +73,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadSamples();
   loadHistoryAndAnalytics();
   renderDefectGuide();
+  window.addEventListener('resize', positionAnnotationOverlay);
 });
 
 function switchView(viewName) {
@@ -211,6 +213,7 @@ function setImageViewMode(mode) {
     origPanel.classList.add('hidden');
     annPanel.classList.remove('hidden');
   }
+  requestAnimationFrame(positionAnnotationOverlay);
 }
 
 async function runInspection() {
@@ -230,6 +233,7 @@ async function runInspection() {
     formData.append('sample_name', selectedSample);
   }
   formData.append('confidence', document.getElementById('conf-slider').value);
+  formData.append('normalize_grayscale', document.getElementById('normalize-grayscale').checked ? 'true' : 'false');
   formData.append('batch_id', document.getElementById('meta-batch').value);
   formData.append('coil_number', document.getElementById('meta-coil').value);
   formData.append('line_id', document.getElementById('meta-line').value);
@@ -256,9 +260,13 @@ async function runInspection() {
 
 function renderInspectionResult(data) {
   currentInspectionId = data.id;
+  currentDetections = data.detections || [];
 
   const annImg = document.getElementById('img-annotated');
   const annPh = document.getElementById('placeholder-annotated');
+  annImg.onload = () => {
+    renderAnnotationOverlay(currentDetections);
+  };
   annImg.src = data.annotated_image_base64 || data.annotated_image_url;
   annImg.classList.remove('hidden');
   annPh.classList.add('hidden');
@@ -269,18 +277,40 @@ function renderInspectionResult(data) {
   document.getElementById('res-engine').textContent = data.model_mode;
 
   const badge = document.getElementById('qa-status-badge');
+  const reasonBanner = document.getElementById('review-reason-banner');
   if (data.status === 'PASS') {
     badge.className = 'px-4 py-1.5 rounded-md font-mono font-bold text-sm bg-emerald-500/15 text-emerald-400 border border-emerald-500/40';
     badge.textContent = 'PASS — CLEAN SHEET';
+  } else if (data.status === 'REVIEW REQUIRED') {
+    badge.className = 'px-4 py-1.5 rounded-md font-mono font-bold text-sm bg-amber-500/20 text-amber-300 border border-amber-500/50';
+    badge.textContent = `REVIEW REQUIRED — ${data.defect_count} CANDIDATE${data.defect_count === 1 ? '' : 'S'}`;
   } else {
     badge.className = 'px-4 py-1.5 rounded-md font-mono font-bold text-sm bg-red-500/15 text-red-400 border border-red-500/40';
     badge.textContent = `FAIL — ${data.defect_count} DEFECT${data.defect_count > 1 ? 'S' : ''}`;
   }
 
+  const qm = data.quality_metrics || {};
+  const qmText = qm.preprocessing_mode
+    ? `Sat: ${qm.mean_saturation ?? '--'} | Blur: ${qm.blur_score ?? '--'} | ${qm.preprocessing_mode}`
+    : '';
+  if (data.review_reason) {
+    reasonBanner.textContent = `${data.review_reason}${qmText ? ' (' + qmText + ')' : ''}`;
+    reasonBanner.classList.remove('hidden');
+  } else {
+    reasonBanner.textContent = '';
+    reasonBanner.classList.add('hidden');
+  }
+
+  const flagBtn = document.getElementById('flag-feedback-btn');
+  flagBtn.disabled = false;
+  flagBtn.className = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1F2937] hover:bg-slate-700 text-amber-300 border border-slate-700 font-semibold text-xs transition';
+  flagBtn.innerHTML = '<span>Flag Misdetection</span>';
+
   document.getElementById('download-pdf-btn').disabled = false;
 
   const tbody = document.getElementById('detections-tbody');
-  if (!data.detections || data.detections.length === 0) {
+  if (!currentDetections.length) {
+    renderAnnotationOverlay([]);
     tbody.innerHTML = `
       <tr>
         <td colspan="5" class="py-6 text-center text-xs font-mono text-emerald-400">
@@ -290,13 +320,13 @@ function renderInspectionResult(data) {
     return;
   }
 
-  tbody.innerHTML = data.detections
+  tbody.innerHTML = currentDetections
     .map((det, idx) => {
       const color = CLASS_COLORS[det.class_name] || '#F59E0B';
       const bboxText = det.bbox.map((v) => Math.round(v)).join(', ');
       return `
-        <tr class="hover:bg-[#161F30]">
-          <td class="py-2.5 px-3 font-mono text-xs text-slate-400">${idx + 1}</td>
+        <tr class="hover:bg-[#161F30] cursor-pointer" data-det-idx="${idx}" onmouseenter="highlightDetection(${idx})" onmouseleave="clearDetectionHighlight()">
+          <td class="py-2.5 px-3 font-mono text-xs text-slate-400">#${idx + 1}</td>
           <td class="py-2.5 px-3">
             <span class="inline-flex items-center gap-2 font-medium text-white">
               <span class="w-2.5 h-2.5 rounded-full" style="background:${color}"></span>
@@ -310,6 +340,86 @@ function renderInspectionResult(data) {
       `;
     })
     .join('');
+}
+
+function positionAnnotationOverlay() {
+  const container = document.getElementById('annotated-container');
+  const img = document.getElementById('img-annotated');
+  const overlay = document.getElementById('annotation-overlay');
+  if (!container || !img || !overlay || img.classList.contains('hidden') || !img.naturalWidth) {
+    return;
+  }
+  const cw = container.clientWidth;
+  const ch = container.clientHeight;
+  const scale = Math.min(cw / img.naturalWidth, ch / img.naturalHeight);
+  const rw = img.naturalWidth * scale;
+  const rh = img.naturalHeight * scale;
+  overlay.style.left = `${(cw - rw) / 2}px`;
+  overlay.style.top = `${(ch - rh) / 2}px`;
+  overlay.style.width = `${rw}px`;
+  overlay.style.height = `${rh}px`;
+}
+
+function renderAnnotationOverlay(detections) {
+  const overlay = document.getElementById('annotation-overlay');
+  clearDetectionHighlight();
+  if (!detections || !detections.length) {
+    overlay.innerHTML = '';
+    overlay.classList.add('hidden');
+    return;
+  }
+  positionAnnotationOverlay();
+  overlay.classList.remove('hidden');
+  overlay.innerHTML = detections
+    .map((det, idx) => {
+      const [nx1, ny1, nx2, ny2] = det.norm_bbox;
+      const color = CLASS_COLORS[det.class_name] || '#F59E0B';
+      return `<div class="overlay-bbox" data-det-idx="${idx}" style="left:${nx1 * 100}%;top:${ny1 * 100}%;width:${(nx2 - nx1) * 100}%;height:${(ny2 - ny1) * 100}%;--box-color:${color}" onmouseenter="highlightDetection(${idx})" onmouseleave="clearDetectionHighlight()"></div>`;
+    })
+    .join('');
+}
+
+function highlightDetection(idx) {
+  const det = currentDetections[idx];
+  if (!det) return;
+  document.querySelectorAll('.overlay-bbox').forEach((el) => {
+    el.classList.toggle('active', Number(el.dataset.detIdx) === idx);
+  });
+  document.querySelectorAll('#detections-tbody tr').forEach((tr) => {
+    tr.classList.toggle('det-row-active', Number(tr.dataset.detIdx) === idx);
+  });
+
+  const container = document.getElementById('annotated-container');
+  const overlay = document.getElementById('annotation-overlay');
+  const tooltip = document.getElementById('annotation-tooltip');
+  const boxEl = overlay.querySelector(`.overlay-bbox[data-det-idx="${idx}"]`);
+  if (!boxEl || !container) return;
+
+  const color = CLASS_COLORS[det.class_name] || '#F59E0B';
+  tooltip.innerHTML = `<span style="color:${color}">#${idx + 1}</span> ${det.class_name} — ${Math.round(det.confidence * 100)}% <span class="text-slate-400">(${det.severity})</span>`;
+  tooltip.style.borderColor = color;
+  tooltip.classList.remove('hidden');
+
+  const cRect = container.getBoundingClientRect();
+  const bRect = boxEl.getBoundingClientRect();
+  const tW = tooltip.offsetWidth;
+  const tH = tooltip.offsetHeight;
+
+  let left = bRect.left - cRect.left;
+  let top = bRect.top - cRect.top - tH - 6;
+  if (top < 4) top = bRect.bottom - cRect.top + 6;
+  left = Math.max(4, Math.min(cRect.width - tW - 4, left));
+  top = Math.max(4, Math.min(cRect.height - tH - 4, top));
+
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${top}px`;
+}
+
+function clearDetectionHighlight() {
+  document.querySelectorAll('.overlay-bbox.active').forEach((el) => el.classList.remove('active'));
+  document.querySelectorAll('#detections-tbody tr.det-row-active').forEach((tr) => tr.classList.remove('det-row-active'));
+  const tooltip = document.getElementById('annotation-tooltip');
+  if (tooltip) tooltip.classList.add('hidden');
 }
 
 function renderSeverityBadge(sev) {
@@ -397,7 +507,9 @@ async function loadInspectionsTable() {
         const statusCls =
           r.status === 'PASS'
             ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40'
-            : 'bg-red-500/15 text-red-400 border-red-500/40';
+            : r.status === 'REVIEW REQUIRED'
+              ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+              : 'bg-red-500/15 text-red-400 border-red-500/40';
         const ts = r.created_at.slice(0, 19).replace('T', ' ');
         return `
           <tr class="hover:bg-[#161F30]">
@@ -412,6 +524,7 @@ async function loadInspectionsTable() {
             <td class="py-3 px-3 font-mono text-xs text-slate-400">${ts}</td>
             <td class="py-3 px-3 text-right space-x-2 whitespace-nowrap">
               <button onclick="openDetailModal(${r.id})" class="px-2.5 py-1 rounded bg-[#1F2937] hover:bg-slate-700 text-xs font-mono text-slate-200">Inspect</button>
+              <button onclick="openFeedbackModal(${r.id})" class="px-2.5 py-1 rounded bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-mono text-amber-300">Flag</button>
               <a href="/api/report/${r.id}" class="inline-block px-2.5 py-1 rounded bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/40 text-xs font-mono text-blue-300">PDF</a>
               <button onclick="deleteRecord(${r.id})" class="px-2 py-1 rounded bg-red-500/10 hover:bg-red-500/25 text-xs font-mono text-red-400">Del</button>
             </td>
@@ -446,6 +559,52 @@ async function openDetailModal(id) {
 
 function closeDetailModal() {
   document.getElementById('detail-modal').classList.add('hidden');
+}
+
+let feedbackTargetId = null;
+
+function openFeedbackModal(targetId) {
+  feedbackTargetId = targetId || currentInspectionId;
+  if (!feedbackTargetId) return;
+  document.getElementById('fb-corrected-class').value = '';
+  document.getElementById('fb-note').value = '';
+  document.getElementById('feedback-modal').classList.remove('hidden');
+}
+
+function closeFeedbackModal() {
+  document.getElementById('feedback-modal').classList.add('hidden');
+}
+
+async function submitFeedback() {
+  if (!feedbackTargetId) return;
+  const submitBtn = document.getElementById('fb-submit-btn');
+  submitBtn.disabled = true;
+  try {
+    const res = await fetch(`/api/inspections/${feedbackTargetId}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        issue_type: document.getElementById('fb-issue-type').value,
+        corrected_class: document.getElementById('fb-corrected-class').value || null,
+        note: document.getElementById('fb-note').value.trim(),
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Feedback submission failed');
+    }
+    closeFeedbackModal();
+    if (feedbackTargetId === currentInspectionId) {
+      const flagBtn = document.getElementById('flag-feedback-btn');
+      flagBtn.disabled = true;
+      flagBtn.className = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 text-slate-400 border border-slate-700 font-mono text-xs';
+      flagBtn.innerHTML = '<span>Flagged &#10003;</span>';
+    }
+  } catch (err) {
+    alert(`Error: ${err.message}`);
+  } finally {
+    submitBtn.disabled = false;
+  }
 }
 
 async function deleteRecord(id) {

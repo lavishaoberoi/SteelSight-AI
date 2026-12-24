@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 try:
     from .database import (
@@ -44,6 +47,13 @@ FRONTEND_DIR = PROJECT_ROOT / "frontend"
 UPLOADS_DIR = BASE_DIR / "uploads"
 ANNOTATED_DIR = BASE_DIR / "annotated"
 REPORTS_DIR = BASE_DIR / "reports"
+FEEDBACK_DIR = BASE_DIR / "data" / "feedback"
+
+
+class FeedbackPayload(BaseModel):
+    issue_type: str
+    corrected_class: str | None = None
+    note: str | None = None
 
 ALLOWED_EXTENSIONS = {".avif", ".bmp", ".jpeg", ".jpg", ".png", ".webp"}
 
@@ -150,6 +160,7 @@ async def run_inspection(
     file: UploadFile | None = File(default=None),
     sample_name: str | None = Form(default=None),
     confidence: float = Form(default=0.18),
+    normalize_grayscale: bool = Form(default=True),
     batch_id: str = Form(default="BATCH-2026-001"),
     coil_number: str = Form(default="COIL-A104"),
     line_id: str = Form(default="LINE-CRM-02"),
@@ -192,6 +203,7 @@ async def run_inspection(
             image_path=upload_path,
             annotated_output_path=annotated_path,
             conf_threshold=conf_clamped,
+            normalize_grayscale=normalize_grayscale,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -209,6 +221,8 @@ async def run_inspection(
         inference_time_ms=result["inference_time_ms"],
         model_mode=result["model_mode"],
         status=result["status"],
+        review_reason=result["review_reason"],
+        quality_metrics=result["quality_metrics"],
         max_severity=result["max_severity"],
         detections=result["detections"],
     )
@@ -248,6 +262,41 @@ async def remove_inspection(inspection_id: int) -> dict[str, str]:
     if not deleted:
         raise HTTPException(status_code=404, detail="Inspection record not found.")
     return {"status": "deleted"}
+
+
+@app.post("/api/inspections/{inspection_id}/feedback")
+async def flag_inspection_feedback(
+    inspection_id: int, payload: FeedbackPayload
+) -> dict[str, Any]:
+    """Save human-in-the-loop misdetection feedback and copy image for retraining."""
+    record = get_inspection_by_id(inspection_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Inspection record not found.")
+
+    FEEDBACK_DIR.mkdir(parents=True, exist_ok=True)
+    orig_path = Path(record["original_image_path"])
+    saved_image_path: str | None = None
+    if orig_path.exists():
+        dest_path = FEEDBACK_DIR / f"{inspection_id}_{orig_path.name}"
+        shutil.copyfile(orig_path, dest_path)
+        saved_image_path = str(dest_path)
+
+    entry = {
+        "inspection_id": inspection_id,
+        "inspection_uid": record["inspection_uid"],
+        "predicted_status": record["status"],
+        "predicted_detections": record["detections"],
+        "issue_type": payload.issue_type,
+        "corrected_class": payload.corrected_class or None,
+        "note": payload.note or "",
+        "copied_image_path": saved_image_path,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+    log_path = FEEDBACK_DIR / "feedback_log.jsonl"
+    with log_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry) + "\n")
+
+    return {"status": "flagged", "inspection_id": inspection_id}
 
 
 @app.get("/api/analytics")

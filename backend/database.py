@@ -49,12 +49,29 @@ def init_db() -> None:
                 inference_time_ms REAL NOT NULL,
                 model_mode TEXT NOT NULL,
                 status TEXT NOT NULL,
+                review_reason TEXT,
+                mean_saturation REAL DEFAULT 0.0,
+                blur_score REAL DEFAULT 0.0,
+                preprocessing_mode TEXT DEFAULT 'NEU-DET Grayscale + CLAHE',
                 defect_count INTEGER NOT NULL,
                 max_severity TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
             """
         )
+        existing_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(inspections);").fetchall()
+        }
+        migrations = {
+            "review_reason": "ALTER TABLE inspections ADD COLUMN review_reason TEXT;",
+            "mean_saturation": "ALTER TABLE inspections ADD COLUMN mean_saturation REAL DEFAULT 0.0;",
+            "blur_score": "ALTER TABLE inspections ADD COLUMN blur_score REAL DEFAULT 0.0;",
+            "preprocessing_mode": "ALTER TABLE inspections ADD COLUMN preprocessing_mode TEXT DEFAULT 'NEU-DET Grayscale + CLAHE';",
+        }
+        for col, stmt in migrations.items():
+            if col not in existing_cols:
+                conn.execute(stmt)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS detections (
@@ -83,6 +100,12 @@ def _format_inspection_row(
     """Convert an inspection SQLite row + detections list into a JSON-safe dict."""
     record = dict(row)
     record["detections"] = detections
+    record["review_reason"] = record.get("review_reason")
+    record["quality_metrics"] = {
+        "mean_saturation": round(float(record.get("mean_saturation") or 0.0), 2),
+        "blur_score": round(float(record.get("blur_score") or 0.0), 2),
+        "preprocessing_mode": record.get("preprocessing_mode") or "NEU-DET Grayscale + CLAHE",
+    }
     return record
 
 
@@ -122,11 +145,17 @@ def save_inspection(
     inference_time_ms: float,
     model_mode: str,
     status: str,
+    review_reason: str | None = None,
+    quality_metrics: dict[str, Any] | None = None,
     max_severity: str,
     detections: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Persist an inspection and its bounding box detections, returning the full record."""
     created_at = datetime.now(timezone.utc).isoformat()
+    qm = quality_metrics or {}
+    mean_sat = float(qm.get("mean_saturation", 0.0))
+    blur_sc = float(qm.get("blur_score", 0.0))
+    prep_mode = str(qm.get("preprocessing_mode", "NEU-DET Grayscale + CLAHE"))
     with get_connection() as conn:
         cursor = conn.execute(
             """
@@ -134,8 +163,9 @@ def save_inspection(
                 inspection_uid, batch_id, coil_number, line_id, inspector_name,
                 filename, original_image_path, annotated_image_path,
                 confidence_threshold, inference_time_ms, model_mode,
-                status, defect_count, max_severity, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                status, review_reason, mean_saturation, blur_score, preprocessing_mode,
+                defect_count, max_severity, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 inspection_uid,
@@ -150,6 +180,10 @@ def save_inspection(
                 inference_time_ms,
                 model_mode,
                 status,
+                review_reason,
+                mean_sat,
+                blur_sc,
+                prep_mode,
                 len(detections),
                 max_severity,
                 created_at,

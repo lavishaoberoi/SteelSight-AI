@@ -212,7 +212,7 @@ class SteelDefectDetector:
         nms_scores = [float(c) for c in filtered_confs]
 
         indices = cv2.dnn.NMSBoxesBatched(
-            nms_boxes, nms_scores, filtered_cls.tolist(), conf_threshold, 0.42
+            nms_boxes, nms_scores, filtered_cls.tolist(), conf_threshold, 0.35
         )
         if len(indices) == 0:
             return []
@@ -245,8 +245,9 @@ class SteelDefectDetector:
                     ],
                 }
             )
-        detections.sort(key=lambda d: d["confidence"], reverse=True)
-        return detections
+        return self._deduplicate_same_class_boxes(
+            detections, iou_threshold=0.35, ios_threshold=0.70
+        )
 
     @staticmethod
     def _compute_iou(box_a: list[float], box_b: list[float]) -> float:
@@ -275,6 +276,39 @@ class SteelDefectDetector:
         if ix2 <= ix1 or iy2 <= iy1:
             return 0
         return (ix2 - ix1) * (iy2 - iy1)
+
+    def _deduplicate_same_class_boxes(
+        self,
+        detections: list[dict[str, Any]],
+        iou_threshold: float = 0.35,
+        ios_threshold: float = 0.70,
+    ) -> list[dict[str, Any]]:
+        """Suppress overlapping or nested same-class boxes using IoU and IoS."""
+        ordered = sorted(detections, key=lambda d: d["confidence"], reverse=True)
+        kept: list[dict[str, Any]] = []
+        for cand in ordered:
+            c_box = cand["bbox"]
+            c_area = max(1.0, (c_box[2] - c_box[0]) * (c_box[3] - c_box[1]))
+            suppressed = False
+            for prev in kept:
+                if prev["class_name"] != cand["class_name"]:
+                    continue
+                p_box = prev["bbox"]
+                if self._compute_iou(c_box, p_box) >= iou_threshold:
+                    suppressed = True
+                    break
+                p_area = max(1.0, (p_box[2] - p_box[0]) * (p_box[3] - p_box[1]))
+                ix1 = max(c_box[0], p_box[0])
+                iy1 = max(c_box[1], p_box[1])
+                ix2 = min(c_box[2], p_box[2])
+                iy2 = min(c_box[3], p_box[3])
+                inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+                if inter / min(c_area, p_area) > ios_threshold:
+                    suppressed = True
+                    break
+            if not suppressed:
+                kept.append(cand)
+        return kept
 
     def _apply_nms(
         self, detections: list[dict[str, Any]], iou_threshold: float = 0.30
@@ -628,41 +662,51 @@ class SteelDefectDetector:
     def _draw_annotations(
         self, image_bgr: np.ndarray, detections: list[dict[str, Any]]
     ) -> np.ndarray:
-        """Render bounding boxes with collision-aware, image-clamped compact label badges."""
+        """Render bounding boxes first, then collision-free, clamped label pills on top."""
         annotated = image_bgr.copy()
         h, w = annotated.shape[:2]
-        thickness = max(2, int(round(min(w, h) / 340)))
-        font_scale = max(0.40, min(w, h) / 1350.0)
+        min_side = min(w, h)
+        is_small = min_side <= 300
+        thickness = 1 if min_side < 260 else max(2, int(round(min_side / 340)))
+        font_scale = 0.34 if is_small else max(0.40, min_side / 1350.0)
+        pad_x = 3 if is_small else 4
+        pad_y = 2 if is_small else 3
 
-        # Draw all bounding boxes first so labels always sit cleanly on top
+        # Pass 1: Draw all bounding boxes
         for det in detections:
             x1, y1, x2, y2 = [int(round(v)) for v in det["bbox"]]
             color = CLASS_COLORS_BGR.get(det["class_name"], (11, 158, 245))
             cv2.rectangle(annotated, (x1, y1), (x2, y2), color, thickness)
 
+        # Pass 2: Draw compact numbered badges (#1, #2, ...) on top with collision avoidance
         placed_labels: list[tuple[int, int, int, int]] = []
-        for det in detections:
+        for idx, det in enumerate(detections, start=1):
             x1, y1, x2, y2 = [int(round(v)) for v in det["bbox"]]
             cls_name = det["class_name"]
-            conf_pct = det["confidence"] * 100.0
             color = CLASS_COLORS_BGR.get(cls_name, (11, 158, 245))
 
-            label = f"{cls_name} {conf_pct:.0f}%"
+            label = f"#{idx}"
             (tw, th), baseline = cv2.getTextSize(
                 label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, 1
             )
-            lw = tw + 8
-            lh = th + baseline + 6
+            lw = min(w, tw + pad_x * 2)
+            lh = min(h, th + baseline + pad_y * 2)
 
-            # Candidate label positions: above, below, top-right, bottom-right, inside
-            raw_candidates = [
-                (x1, y1 - lh),
+            # Candidate positions: top-left, top-right, bottom-left, bottom-right, inside
+            raw_candidates: list[tuple[int, int]] = [
+                (x1, y1 - lh - 1),
+                (x2 - lw, y1 - lh - 1),
                 (x1, y2 + 2),
-                (x2 - lw, y1 - lh),
                 (x2 - lw, y2 + 2),
                 (x1 + 2, y1 + 2),
                 (x1 + 2, y2 - lh - 2),
             ]
+            # Extra vertical shifts above/below any previously placed colliding pills
+            for px1, py1, _px2, py2 in placed_labels:
+                raw_candidates.append((x1, py1 - lh - 2))
+                raw_candidates.append((x1, py2 + 2))
+                raw_candidates.append((px1, py1 - lh - 2))
+                raw_candidates.append((px1, py2 + 2))
 
             best_rect: tuple[int, int, int, int] | None = None
             best_overlap = 10**9
@@ -688,7 +732,7 @@ class SteelDefectDetector:
             cv2.putText(
                 annotated,
                 label,
-                (lx1 + 5, ly2 - baseline - 3),
+                (lx1 + pad_x, ly2 - baseline - pad_y + 1),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 font_scale,
                 (11, 15, 25),
@@ -713,22 +757,48 @@ class SteelDefectDetector:
         except Exception:
             return None
 
+    @staticmethod
+    def _assess_image_quality(image_bgr: np.ndarray) -> tuple[float, float]:
+        """Compute mean HSV saturation and Laplacian variance blur score on original BGR."""
+        hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+        mean_saturation = round(float(np.mean(hsv[:, :, 1])), 2)
+        gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+        blur_score = round(float(cv2.Laplacian(gray, cv2.CV_64F).var()), 2)
+        return mean_saturation, blur_score
+
+    @staticmethod
+    def _preprocess_neu_det(image_bgr: np.ndarray) -> np.ndarray:
+        """Convert to grayscale, apply light CLAHE, and expand back to 3 channels."""
+        gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        norm_gray = clahe.apply(gray)
+        return cv2.cvtColor(norm_gray, cv2.COLOR_GRAY2BGR)
+
     def inspect(
         self,
         image_path: Path,
         annotated_output_path: Path,
         conf_threshold: float = 0.18,
+        normalize_grayscale: bool = True,
     ) -> dict[str, Any]:
         """Run steel surface defect detection and save the annotated image."""
         image_bgr = self._load_image_bgr(image_path)
         if image_bgr is None:
             raise ValueError(f"Unable to decode image file: {image_path}")
 
+        mean_saturation, blur_score = self._assess_image_quality(image_bgr)
+        if normalize_grayscale:
+            model_input_bgr = self._preprocess_neu_det(image_bgr)
+            preprocessing_mode = "NEU-DET Grayscale + CLAHE"
+        else:
+            model_input_bgr = image_bgr
+            preprocessing_mode = "Raw RGB"
+
         start_ns = time.perf_counter_ns()
         if self.is_custom_model and self.session is not None:
-            detections = self._run_onnx_yolo(image_bgr, conf_threshold)
+            detections = self._run_onnx_yolo(model_input_bgr, conf_threshold)
         else:
-            detections = self._run_demo_opencv(image_bgr, conf_threshold)
+            detections = self._run_demo_opencv(model_input_bgr, conf_threshold)
         elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
 
         annotated_bgr = self._draw_annotations(image_bgr, detections)
@@ -743,10 +813,36 @@ class SteelDefectDetector:
             if SEVERITY_RANK.get(det["severity"], 0) > SEVERITY_RANK[max_severity]:
                 max_severity = det["severity"]
 
-        status = "PASS" if len(detections) == 0 else "FAIL"
+        top_conf = max((float(d["confidence"]) for d in detections), default=0.0)
+        review_reason: str | None = None
+        if mean_saturation >= 48.0:
+            status = "REVIEW REQUIRED"
+            review_reason = (
+                f"High color saturation ({mean_saturation:.1f}) suggests an out-of-domain photo."
+            )
+        elif blur_score < 20.0:
+            status = "REVIEW REQUIRED"
+            review_reason = (
+                f"Low image sharpness (blur score {blur_score:.1f}) may obscure surface defects."
+            )
+        elif detections and top_conf < max(0.35, conf_threshold):
+            status = "REVIEW REQUIRED"
+            review_reason = (
+                f"Uncertain detection confidence (max {top_conf * 100:.1f}% < 35%); manual QA check recommended."
+            )
+        elif detections:
+            status = "FAIL"
+        else:
+            status = "PASS"
 
         return {
             "status": status,
+            "review_reason": review_reason,
+            "quality_metrics": {
+                "mean_saturation": mean_saturation,
+                "blur_score": blur_score,
+                "preprocessing_mode": preprocessing_mode,
+            },
             "max_severity": max_severity,
             "defect_count": len(detections),
             "inference_time_ms": round(elapsed_ms, 2),
