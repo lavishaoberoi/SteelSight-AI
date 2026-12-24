@@ -42,6 +42,9 @@ SEVERITY_RANK: dict[str, int] = {
     "CRITICAL": 4,
 }
 
+# Broad region-based defect classes eligible for same-class box merging
+MERGE_CLASSES: set[str] = {"pitted_surface", "patches", "crazing"}
+
 
 def compute_severity(
     class_name: str, confidence: float, area_ratio: float
@@ -165,10 +168,10 @@ class SteelDefectDetector:
         )
         return padded, ratio, (left, top)
 
-    def _run_onnx_yolo(
+    def _run_onnx_single_pass(
         self, image_bgr: np.ndarray, conf_threshold: float
     ) -> list[dict[str, Any]]:
-        """Run YOLOv8 inference using onnxruntime and decode [1, 10, 8400] output."""
+        """Run a single YOLOv8 ONNX pass on an image or tile."""
         orig_h, orig_w = image_bgr.shape[:2]
         img_area = float(max(orig_h * orig_w, 1))
 
@@ -248,6 +251,70 @@ class SteelDefectDetector:
         return self._deduplicate_same_class_boxes(
             detections, iou_threshold=0.35, ios_threshold=0.70
         )
+
+    def _run_onnx_yolo(
+        self, image_bgr: np.ndarray, conf_threshold: float
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Run YOLOv8 ONNX inference with automatic tiling when width > 350 or height > 350."""
+        orig_h, orig_w = image_bgr.shape[:2]
+        if orig_w <= 350 and orig_h <= 350:
+            return self._run_onnx_single_pass(image_bgr, conf_threshold), 1
+
+        img_area = float(max(orig_h * orig_w, 1))
+        tile_w = min(orig_w, max(280, orig_w // 2 + 40)) if orig_w > 350 else orig_w
+        tile_h = min(orig_h, max(280, orig_h // 2 + 40)) if orig_h > 350 else orig_h
+        stride_x = max(1, int(tile_w * 0.8))
+        stride_y = max(1, int(tile_h * 0.8))
+
+        xs = list(range(0, max(1, orig_w - tile_w + 1), stride_x))
+        if not xs or xs[-1] + tile_w < orig_w:
+            xs.append(max(0, orig_w - tile_w))
+        ys = list(range(0, max(1, orig_h - tile_h + 1), stride_y))
+        if not ys or ys[-1] + tile_h < orig_h:
+            ys.append(max(0, orig_h - tile_h))
+
+        all_dets: list[dict[str, Any]] = []
+        tiles_seen: set[tuple[int, int, int, int]] = set()
+        for y0 in ys:
+            for x0 in xs:
+                x1_t = min(orig_w, x0 + tile_w)
+                y1_t = min(orig_h, y0 + tile_h)
+                key = (x0, y0, x1_t, y1_t)
+                if key in tiles_seen:
+                    continue
+                tiles_seen.add(key)
+                crop = image_bgr[y0:y1_t, x0:x1_t]
+                for det in self._run_onnx_single_pass(crop, conf_threshold):
+                    bx1, by1, bx2, by2 = det["bbox"]
+                    gx1 = round(bx1 + x0, 1)
+                    gy1 = round(by1 + y0, 1)
+                    gx2 = round(bx2 + x0, 1)
+                    gy2 = round(by2 + y0, 1)
+                    area_ratio = max((gx2 - gx1) * (gy2 - gy1), 0.0) / img_area
+                    all_dets.append(
+                        {
+                            "class_name": det["class_name"],
+                            "confidence": det["confidence"],
+                            "severity": compute_severity(
+                                det["class_name"], det["confidence"], area_ratio
+                            ),
+                            "bbox": [gx1, gy1, gx2, gy2],
+                            "norm_bbox": [
+                                round(gx1 / orig_w, 4),
+                                round(gy1 / orig_h, 4),
+                                round(gx2 / orig_w, 4),
+                                round(gy2 / orig_h, 4),
+                            ],
+                        }
+                    )
+
+        # Global full-image pass to preserve broad context
+        all_dets.extend(self._run_onnx_single_pass(image_bgr, conf_threshold))
+        tiles_used = len(tiles_seen) + 1
+        deduped = self._deduplicate_same_class_boxes(
+            all_dets, iou_threshold=0.35, ios_threshold=0.70
+        )
+        return deduped, tiles_used
 
     @staticmethod
     def _compute_iou(box_a: list[float], box_b: list[float]) -> float:
@@ -758,19 +825,24 @@ class SteelDefectDetector:
             return None
 
     @staticmethod
-    def _assess_image_quality(image_bgr: np.ndarray) -> tuple[float, float]:
-        """Compute mean HSV saturation and Laplacian variance blur score on original BGR."""
+    def _assess_image_quality(
+        image_bgr: np.ndarray,
+    ) -> tuple[float, float, float, float]:
+        """Compute mean HSV saturation, high-saturation ratio, blur score, and glare ratio."""
         hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
-        mean_saturation = round(float(np.mean(hsv[:, :, 1])), 2)
+        sat = hsv[:, :, 1]
+        mean_saturation = round(float(np.mean(sat)), 2)
+        high_sat_ratio = round(float(np.mean(sat > 50)), 4)
         gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
         blur_score = round(float(cv2.Laplacian(gray, cv2.CV_64F).var()), 2)
-        return mean_saturation, blur_score
+        glare_ratio = round(float(np.mean(gray > 245)), 4)
+        return mean_saturation, high_sat_ratio, blur_score, glare_ratio
 
     @staticmethod
     def _preprocess_neu_det(image_bgr: np.ndarray) -> np.ndarray:
-        """Convert to grayscale, apply light CLAHE, and expand back to 3 channels."""
+        """Convert color/tinted input to grayscale with mild CLAHE, expanded to 3 channels."""
         gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        clahe = cv2.createCLAHE(clipLimit=1.0, tileGridSize=(8, 8))
         norm_gray = clahe.apply(gray)
         return cv2.cvtColor(norm_gray, cv2.COLOR_GRAY2BGR)
 
@@ -847,6 +919,77 @@ class SteelDefectDetector:
             kept.append(det)
         return kept, filtered_count
 
+    def _merge_region_boxes(
+        self, detections: list[dict[str, Any]], img_w: int, img_h: int
+    ) -> list[dict[str, Any]]:
+        """Iteratively merge overlapping/touching same-class boxes for broad region defects."""
+        if len(detections) <= 1:
+            return detections
+
+        img_area = float(max(img_w * img_h, 1))
+        merged = [dict(d) for d in detections]
+        changed = True
+        while changed:
+            changed = False
+            next_list: list[dict[str, Any]] = []
+            used = [False] * len(merged)
+
+            for i in range(len(merged)):
+                if used[i]:
+                    continue
+                curr = dict(merged[i])
+                if curr["class_name"] not in MERGE_CLASSES:
+                    next_list.append(curr)
+                    used[i] = True
+                    continue
+
+                cx1, cy1, cx2, cy2 = curr["bbox"]
+                conf = float(curr["confidence"])
+                for j in range(i + 1, len(merged)):
+                    if used[j] or merged[j]["class_name"] != curr["class_name"]:
+                        continue
+                    ox1, oy1, ox2, oy2 = merged[j]["bbox"]
+                    box_a = [cx1, cy1, cx2, cy2]
+                    box_b = [ox1, oy1, ox2, oy2]
+
+                    iou = self._compute_iou(box_a, box_b)
+                    inter_w = max(0.0, min(cx2, ox2) - max(cx1, ox1))
+                    inter_h = max(0.0, min(cy2, oy2) - max(cy1, oy1))
+                    inter = inter_w * inter_h
+                    area_a = max(1.0, (cx2 - cx1) * (cy2 - cy1))
+                    area_b = max(1.0, (ox2 - ox1) * (oy2 - oy1))
+                    ios = inter / min(area_a, area_b)
+                    touches_or_overlaps = (
+                        max(cx1, ox1) <= min(cx2, ox2)
+                        and max(cy1, oy1) <= min(cy2, oy2)
+                    )
+
+                    if iou >= 0.08 or ios >= 0.15 or touches_or_overlaps:
+                        cx1 = max(0.0, min(cx1, ox1))
+                        cy1 = max(0.0, min(cy1, oy1))
+                        cx2 = min(float(img_w), max(cx2, ox2))
+                        cy2 = min(float(img_h), max(cy2, oy2))
+                        conf = max(conf, float(merged[j]["confidence"]))
+                        used[j] = True
+                        changed = True
+
+                area_ratio = max((cx2 - cx1) * (cy2 - cy1), 0.0) / img_area
+                curr["confidence"] = round(conf, 4)
+                curr["severity"] = compute_severity(curr["class_name"], conf, area_ratio)
+                curr["bbox"] = [round(cx1, 1), round(cy1, 1), round(cx2, 1), round(cy2, 1)]
+                curr["norm_bbox"] = [
+                    round(cx1 / img_w, 4),
+                    round(cy1 / img_h, 4),
+                    round(cx2 / img_w, 4),
+                    round(cy2 / img_h, 4),
+                ]
+                next_list.append(curr)
+                used[i] = True
+            merged = next_list
+
+        merged.sort(key=lambda d: d["confidence"], reverse=True)
+        return merged
+
     def inspect(
         self,
         image_path: Path,
@@ -859,24 +1002,36 @@ class SteelDefectDetector:
         if image_bgr is None:
             raise ValueError(f"Unable to decode image file: {image_path}")
 
-        mean_saturation, blur_score = self._assess_image_quality(image_bgr)
+        mean_saturation, high_sat_ratio, blur_score, glare_ratio = (
+            self._assess_image_quality(image_bgr)
+        )
         roi = self._detect_steel_surface_roi(image_bgr)
         if normalize_grayscale:
-            model_input_bgr = self._preprocess_neu_det(image_bgr)
-            preprocessing_mode = "NEU-DET Grayscale + CLAHE"
+            if mean_saturation < 5.0:
+                model_input_bgr = image_bgr
+                preprocessing_mode = "Raw (already grayscale — CLAHE skipped)"
+            else:
+                model_input_bgr = self._preprocess_neu_det(image_bgr)
+                preprocessing_mode = "Grayscale Normalized (color input)"
         else:
             model_input_bgr = image_bgr
             preprocessing_mode = "Raw RGB"
 
         start_ns = time.perf_counter_ns()
         if self.is_custom_model and self.session is not None:
-            detections = self._run_onnx_yolo(model_input_bgr, conf_threshold)
+            detections, tiles_used = self._run_onnx_yolo(
+                model_input_bgr, conf_threshold
+            )
         else:
             detections = self._run_demo_opencv(model_input_bgr, conf_threshold)
+            tiles_used = 1
         elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
 
         detections, filtered_margin_boxes = self._filter_non_steel_detections(
             image_bgr, detections, roi
+        )
+        detections = self._merge_region_boxes(
+            detections, image_bgr.shape[1], image_bgr.shape[0]
         )
 
         annotated_bgr = self._draw_annotations(image_bgr, detections)
@@ -892,21 +1047,27 @@ class SteelDefectDetector:
                 max_severity = det["severity"]
 
         top_conf = max((float(d["confidence"]) for d in detections), default=0.0)
+        has_confident_defect = bool(detections and top_conf >= max(0.35, conf_threshold))
         review_reason: str | None = None
-        if mean_saturation >= 48.0:
+        if mean_saturation >= 48.0 or high_sat_ratio > 0.08:
             status = "REVIEW REQUIRED"
             review_reason = (
-                f"High color saturation ({mean_saturation:.1f}) suggests an out-of-domain photo."
+                f"Localized color/rust detected ({high_sat_ratio * 100:.1f}% S>50, mean sat {mean_saturation:.1f}); manual QA check recommended."
             )
         elif blur_score < 20.0:
             status = "REVIEW REQUIRED"
             review_reason = (
                 f"Low image sharpness (blur score {blur_score:.1f}) may obscure surface defects."
             )
-        elif detections and top_conf < max(0.35, conf_threshold):
+        elif detections and not has_confident_defect:
             status = "REVIEW REQUIRED"
             review_reason = (
                 f"Uncertain detection confidence (max {top_conf * 100:.1f}% < 35%); manual QA check recommended."
+            )
+        elif glare_ratio > 0.05 and not has_confident_defect:
+            status = "REVIEW REQUIRED"
+            review_reason = (
+                f"Harsh glare/clipped lighting ({glare_ratio * 100:.1f}% pixels > 245); manual QA check recommended."
             )
         elif detections:
             status = "FAIL"
@@ -918,7 +1079,10 @@ class SteelDefectDetector:
             "review_reason": review_reason,
             "quality_metrics": {
                 "mean_saturation": mean_saturation,
+                "high_sat_ratio": high_sat_ratio,
                 "blur_score": blur_score,
+                "glare_ratio": glare_ratio,
+                "tiles_used": tiles_used,
                 "preprocessing_mode": preprocessing_mode,
                 "filtered_margin_boxes": filtered_margin_boxes,
             },
