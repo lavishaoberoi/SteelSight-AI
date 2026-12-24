@@ -1,7 +1,7 @@
 // SteelSight AI Frontend Controller
 
 const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-const API_BASE = (window.API_BASE_URL || (isLocal ? '' : 'https://YOUR-RAILWAY-URL.up.railway.app')).replace(/\/+$/, '');
+const API_BASE = (window.API_BASE_URL || (isLocal ? '' : 'https://web-production-4ed41ef9.up.railway.app')).replace(/\/+$/, '');
 const apiUrl = (path) => (path && path.startsWith('http') ? path : `${API_BASE}${path}`);
 
 const CLASS_COLORS = {
