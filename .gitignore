@@ -19,9 +19,10 @@ backend/annotated/*
 backend/reports/*.pdf
 backend/uploads/*
 
-# Large ML model weights (keep backend/models/README.md tracked)
+# Large ML model weights (keep backend/models/README.md and best.onnx tracked)
 backend/models/*.pt
 backend/models/*.onnx
+!backend/models/best.onnx
 backend/models/*.pth
 
 # OS / editor clutter
