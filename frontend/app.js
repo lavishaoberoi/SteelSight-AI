@@ -437,9 +437,10 @@ function downloadCurrentReport() {
   window.location.href = `/api/report/${currentInspectionId}`;
 }
 
-async function loadHistoryAndAnalytics() {
+async function loadHistoryAndAnalytics(throwOnError = false) {
   try {
-    const res = await fetch('/api/analytics');
+    const res = await fetch('/api/analytics', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Analytics HTTP ${res.status}`);
     const stats = await res.json();
 
     // Overview KPIs
@@ -460,10 +461,60 @@ async function loadHistoryAndAnalytics() {
     }
 
     renderClassChart(stats.defects_by_class || {});
-  } catch {
-    // Ignore transient startup errors
+  } catch (err) {
+    if (throwOnError) throw err;
   }
-  loadInspectionsTable();
+  await loadInspectionsTable(throwOnError);
+}
+
+let refreshResetTimer = null;
+
+async function handleRefreshData() {
+  const btn = document.getElementById('refresh-data-btn');
+  const icon = document.getElementById('refresh-data-icon');
+  const label = document.getElementById('refresh-data-label');
+  const updatedEl = document.getElementById('last-updated-label');
+  if (!btn || !icon || !label) return;
+
+  if (refreshResetTimer) {
+    clearTimeout(refreshResetTimer);
+    refreshResetTimer = null;
+  }
+
+  const baseCls = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#111827] hover:bg-[#1F2937] disabled:opacity-60 disabled:cursor-not-allowed border border-[#1F2937] text-xs font-mono text-slate-300 transition';
+  btn.disabled = true;
+  btn.className = baseCls;
+  icon.classList.add('icon-spin');
+  label.textContent = 'Refreshing...';
+
+  try {
+    await Promise.all([
+      loadHistoryAndAnalytics(true),
+      new Promise((resolve) => setTimeout(resolve, 350)),
+    ]);
+    icon.classList.remove('icon-spin');
+    btn.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-xs font-mono text-emerald-300 transition';
+    label.textContent = '✓ Updated';
+    if (updatedEl) {
+      const now = new Date();
+      updatedEl.textContent = `Last updated: ${now.toTimeString().slice(0, 8)}`;
+    }
+    refreshResetTimer = setTimeout(() => {
+      btn.disabled = false;
+      btn.className = baseCls;
+      label.textContent = 'Refresh Data';
+    }, 1500);
+  } catch (err) {
+    console.error('Refresh Data failed:', err);
+    icon.classList.remove('icon-spin');
+    btn.className = 'inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-red-500/10 border border-red-500/45 text-xs font-mono text-red-400 transition';
+    label.textContent = 'Refresh failed';
+    refreshResetTimer = setTimeout(() => {
+      btn.disabled = false;
+      btn.className = baseCls;
+      label.textContent = 'Refresh Data';
+    }, 2000);
+  }
 }
 
 function renderClassChart(counts) {
@@ -488,7 +539,7 @@ function renderClassChart(counts) {
     .join('');
 }
 
-async function loadInspectionsTable() {
+async function loadInspectionsTable(throwOnError = false) {
   const search = document.getElementById('filter-search').value;
   const status = document.getElementById('filter-status').value;
   const defectClass = document.getElementById('filter-class').value;
@@ -500,7 +551,8 @@ async function loadInspectionsTable() {
 
   const tbody = document.getElementById('history-tbody');
   try {
-    const res = await fetch(`/api/inspections?${params.toString()}`);
+    const res = await fetch(`/api/inspections?${params.toString()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Inspections HTTP ${res.status}`);
     const rows = await res.json();
     if (!rows.length) {
       tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-xs font-mono text-slate-500">No inspection records match the active filters.</td></tr>`;
@@ -537,8 +589,9 @@ async function loadInspectionsTable() {
         `;
       })
       .join('');
-  } catch {
+  } catch (err) {
     tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-xs font-mono text-red-400">Failed to load inspection history.</td></tr>`;
+    if (throwOnError) throw err;
   }
 }
 

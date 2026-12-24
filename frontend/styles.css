@@ -340,3 +340,12 @@ tr.det-row-active {
     align-self: center;
   }
 }
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.icon-spin {
+  animation: spin 0.75s linear infinite;
+}
