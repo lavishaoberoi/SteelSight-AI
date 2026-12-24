@@ -774,6 +774,79 @@ class SteelDefectDetector:
         norm_gray = clahe.apply(gray)
         return cv2.cvtColor(norm_gray, cv2.COLOR_GRAY2BGR)
 
+    @staticmethod
+    def _detect_steel_surface_roi(image_bgr: np.ndarray) -> tuple[int, int, int, int]:
+        """Detect active non-uniform steel ROI by trimming solid outer margins."""
+        h, w = image_bgr.shape[:2]
+        gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+
+        row_uniform = (
+            (np.mean(gray > 240, axis=1) >= 0.85)
+            | (np.mean(gray < 15, axis=1) >= 0.85)
+            | (np.std(gray, axis=1) < 4.0)
+        )
+        col_uniform = (
+            (np.mean(gray > 240, axis=0) >= 0.85)
+            | (np.mean(gray < 15, axis=0) >= 0.85)
+            | (np.std(gray, axis=0) < 4.0)
+        )
+
+        y1 = 0
+        while y1 < h and row_uniform[y1]:
+            y1 += 1
+        y2 = h
+        while y2 > y1 and row_uniform[y2 - 1]:
+            y2 -= 1
+        x1 = 0
+        while x1 < w and col_uniform[x1]:
+            x1 += 1
+        x2 = w
+        while x2 > x1 and col_uniform[x2 - 1]:
+            x2 -= 1
+
+        if x2 <= x1 or y2 <= y1 or ((x2 - x1) * (y2 - y1)) < 0.40 * (w * h):
+            return (0, 0, w, h)
+        return (x1, y1, x2, y2)
+
+    @staticmethod
+    def _filter_non_steel_detections(
+        image_bgr: np.ndarray,
+        detections: list[dict[str, Any]],
+        roi: tuple[int, int, int, int],
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Drop boxes outside the active steel ROI or sitting on uniform white/black margins."""
+        if not detections:
+            return detections, 0
+
+        h, w = image_bgr.shape[:2]
+        gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+        rx1, ry1, rx2, ry2 = roi
+
+        kept: list[dict[str, Any]] = []
+        filtered_count = 0
+        for det in detections:
+            x1, y1, x2, y2 = det["bbox"]
+            box_area = max(1.0, (x2 - x1) * (y2 - y1))
+            ix1 = max(x1, float(rx1))
+            iy1 = max(y1, float(ry1))
+            ix2 = min(x2, float(rx2))
+            iy2 = min(y2, float(ry2))
+            inside_area = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+            if (inside_area / box_area) < 0.50:
+                filtered_count += 1
+                continue
+
+            patch = gray[max(0, int(y1)) : min(h, int(y2)), max(0, int(x1)) : min(w, int(x2))]
+            if patch.size > 0:
+                white_ratio = float(np.mean(patch > 240))
+                black_ratio = float(np.mean(patch < 15))
+                if white_ratio > 0.70 or black_ratio > 0.70:
+                    filtered_count += 1
+                    continue
+
+            kept.append(det)
+        return kept, filtered_count
+
     def inspect(
         self,
         image_path: Path,
@@ -787,6 +860,7 @@ class SteelDefectDetector:
             raise ValueError(f"Unable to decode image file: {image_path}")
 
         mean_saturation, blur_score = self._assess_image_quality(image_bgr)
+        roi = self._detect_steel_surface_roi(image_bgr)
         if normalize_grayscale:
             model_input_bgr = self._preprocess_neu_det(image_bgr)
             preprocessing_mode = "NEU-DET Grayscale + CLAHE"
@@ -800,6 +874,10 @@ class SteelDefectDetector:
         else:
             detections = self._run_demo_opencv(model_input_bgr, conf_threshold)
         elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
+
+        detections, filtered_margin_boxes = self._filter_non_steel_detections(
+            image_bgr, detections, roi
+        )
 
         annotated_bgr = self._draw_annotations(image_bgr, detections)
         annotated_output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -842,6 +920,7 @@ class SteelDefectDetector:
                 "mean_saturation": mean_saturation,
                 "blur_score": blur_score,
                 "preprocessing_mode": preprocessing_mode,
+                "filtered_margin_boxes": filtered_margin_boxes,
             },
             "max_severity": max_severity,
             "defect_count": len(detections),
