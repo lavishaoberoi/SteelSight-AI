@@ -1,5 +1,9 @@
 // SteelSight AI Frontend Controller
 
+const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+const API_BASE = (window.API_BASE_URL || (isLocal ? '' : 'https://YOUR-RAILWAY-URL.up.railway.app')).replace(/\/+$/, '');
+const apiUrl = (path) => (path && path.startsWith('http') ? path : `${API_BASE}${path}`);
+
 const CLASS_COLORS = {
   crazing: '#F59E0B',
   inclusion: '#EF4444',
@@ -92,7 +96,7 @@ function switchView(viewName) {
 async function loadHealthStatus() {
   const badge = document.getElementById('model-status-badge');
   try {
-    const res = await fetch('/api/health');
+    const res = await fetch(apiUrl('/api/health'));
     const data = await res.json();
     const isCustom = Boolean(data.is_custom_model);
     badge.innerHTML = isCustom
@@ -160,17 +164,20 @@ function showOriginalPreview(src) {
 async function loadSamples() {
   const container = document.getElementById('sample-gallery');
   try {
-    const res = await fetch('/api/samples');
+    const res = await fetch(apiUrl('/api/samples'));
     const samples = await res.json();
     container.innerHTML = samples
       .map(
-        (s) => `
-        <button type="button" class="sample-card rounded-lg p-2 text-left" data-sample="${s.filename}" onclick="selectSample('${s.filename}', '${s.url}', this)">
-          <img src="${s.url}" alt="${s.title}" class="w-full h-16 object-cover rounded mb-1.5 border border-[#1F2937]" />
+        (s) => {
+          const sampleUrl = apiUrl(s.url);
+          return `
+        <button type="button" class="sample-card rounded-lg p-2 text-left" data-sample="${s.filename}" onclick="selectSample('${s.filename}', '${sampleUrl}', this)">
+          <img src="${sampleUrl}" alt="${s.title}" class="w-full h-16 object-cover rounded mb-1.5 border border-[#1F2937]" />
           <div class="text-[11px] font-semibold text-slate-200 truncate">${s.title}</div>
           <div class="text-[10px] text-slate-400 truncate">${s.subtitle}</div>
         </button>
-      `
+      `;
+        }
       )
       .join('');
   } catch {
@@ -240,7 +247,7 @@ async function runInspection() {
   formData.append('inspector_name', document.getElementById('meta-inspector').value);
 
   try {
-    const res = await fetch('/api/inspect', { method: 'POST', body: formData });
+    const res = await fetch(apiUrl('/api/inspect'), { method: 'POST', body: formData });
     const data = await res.json();
     if (!res.ok) {
       throw new Error(data.detail || 'Inspection failed');
@@ -267,7 +274,7 @@ function renderInspectionResult(data) {
   annImg.onload = () => {
     renderAnnotationOverlay(currentDetections);
   };
-  annImg.src = data.annotated_image_base64 || data.annotated_image_url;
+  annImg.src = data.annotated_image_base64 || apiUrl(data.annotated_image_url);
   annImg.classList.remove('hidden');
   annPh.classList.add('hidden');
 
@@ -434,12 +441,12 @@ function renderSeverityBadge(sev) {
 
 function downloadCurrentReport() {
   if (!currentInspectionId) return;
-  window.location.href = `/api/report/${currentInspectionId}`;
+  window.location.href = apiUrl(`/api/report/${currentInspectionId}`);
 }
 
 async function loadHistoryAndAnalytics(throwOnError = false) {
   try {
-    const res = await fetch('/api/analytics', { cache: 'no-store' });
+    const res = await fetch(apiUrl('/api/analytics'), { cache: 'no-store' });
     if (!res.ok) throw new Error(`Analytics HTTP ${res.status}`);
     const stats = await res.json();
 
@@ -551,7 +558,7 @@ async function loadInspectionsTable(throwOnError = false) {
 
   const tbody = document.getElementById('history-tbody');
   try {
-    const res = await fetch(`/api/inspections?${params.toString()}`, { cache: 'no-store' });
+    const res = await fetch(apiUrl(`/api/inspections?${params.toString()}`), { cache: 'no-store' });
     if (!res.ok) throw new Error(`Inspections HTTP ${res.status}`);
     const rows = await res.json();
     if (!rows.length) {
@@ -582,7 +589,7 @@ async function loadInspectionsTable(throwOnError = false) {
             <td class="py-3 px-3 text-right space-x-2 whitespace-nowrap">
               <button onclick="openDetailModal(${r.id})" class="px-2.5 py-1 rounded bg-[#1F2937] hover:bg-slate-700 text-xs font-mono text-slate-200">Inspect</button>
               <button onclick="openFeedbackModal(${r.id})" class="px-2.5 py-1 rounded bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-mono text-amber-300">Flag</button>
-              <a href="/api/report/${r.id}" class="inline-block px-2.5 py-1 rounded bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/40 text-xs font-mono text-blue-300">PDF</a>
+              <a href="${apiUrl(`/api/report/${r.id}`)}" class="inline-block px-2.5 py-1 rounded bg-blue-600/20 hover:bg-blue-600/40 border border-blue-500/40 text-xs font-mono text-blue-300">PDF</a>
               <button onclick="deleteRecord(${r.id})" class="px-2 py-1 rounded bg-red-500/10 hover:bg-red-500/25 text-xs font-mono text-red-400">Del</button>
             </td>
           </tr>
@@ -596,13 +603,13 @@ async function loadInspectionsTable(throwOnError = false) {
 }
 
 async function openDetailModal(id) {
-  const res = await fetch(`/api/inspections/${id}`);
+  const res = await fetch(apiUrl(`/api/inspections/${id}`));
   if (!res.ok) return;
   const r = await res.json();
   document.getElementById('modal-title').textContent = `${r.inspection_uid} (${r.status})`;
   document.getElementById('modal-subtitle').textContent = `Batch: ${r.batch_id} | Coil: ${r.coil_number} | Inspector: ${r.inspector_name} | Engine: ${r.model_mode}`;
-  document.getElementById('modal-orig-img').src = r.original_image_url;
-  document.getElementById('modal-ann-img').src = r.annotated_image_url;
+  document.getElementById('modal-orig-img').src = apiUrl(r.original_image_url);
+  document.getElementById('modal-ann-img').src = apiUrl(r.annotated_image_url);
   document.getElementById('modal-detections').innerHTML = r.detections.length
     ? r.detections
         .map(
@@ -638,7 +645,7 @@ async function submitFeedback() {
   const submitBtn = document.getElementById('fb-submit-btn');
   submitBtn.disabled = true;
   try {
-    const res = await fetch(`/api/inspections/${feedbackTargetId}/feedback`, {
+    const res = await fetch(apiUrl(`/api/inspections/${feedbackTargetId}/feedback`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -667,7 +674,7 @@ async function submitFeedback() {
 
 async function deleteRecord(id) {
   if (!confirm('Delete this inspection record?')) return;
-  await fetch(`/api/inspections/${id}`, { method: 'DELETE' });
+  await fetch(apiUrl(`/api/inspections/${id}`), { method: 'DELETE' });
   loadHistoryAndAnalytics();
 }
 
@@ -676,7 +683,7 @@ async function clearAllHistory() {
   const btn = document.getElementById('clear-history-btn');
   if (btn) btn.disabled = true;
   try {
-    const res = await fetch('/api/inspections', { method: 'DELETE' });
+    const res = await fetch(apiUrl('/api/inspections'), { method: 'DELETE' });
     if (!res.ok) {
       throw new Error('Failed to clear inspection history');
     }

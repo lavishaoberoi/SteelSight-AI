@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -9,7 +10,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
+_ENV_DATA_DIR = os.getenv("DATA_DIR", "").strip()
+DATA_DIR = Path(_ENV_DATA_DIR).resolve() if _ENV_DATA_DIR else (BASE_DIR / "data")
 DB_PATH = DATA_DIR / "steelsight.db"
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import uuid
 from contextlib import asynccontextmanager
@@ -46,10 +47,18 @@ except ImportError:
 BASE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
-UPLOADS_DIR = BASE_DIR / "uploads"
-ANNOTATED_DIR = BASE_DIR / "annotated"
-REPORTS_DIR = BASE_DIR / "reports"
-FEEDBACK_DIR = BASE_DIR / "data" / "feedback"
+_ENV_DATA_DIR = os.getenv("DATA_DIR", "").strip()
+if _ENV_DATA_DIR:
+    _DATA_ROOT = Path(_ENV_DATA_DIR).resolve()
+    UPLOADS_DIR = _DATA_ROOT / "uploads"
+    ANNOTATED_DIR = _DATA_ROOT / "annotated"
+    REPORTS_DIR = _DATA_ROOT / "reports"
+    FEEDBACK_DIR = _DATA_ROOT / "feedback"
+else:
+    UPLOADS_DIR = BASE_DIR / "uploads"
+    ANNOTATED_DIR = BASE_DIR / "annotated"
+    REPORTS_DIR = BASE_DIR / "reports"
+    FEEDBACK_DIR = BASE_DIR / "data" / "feedback"
 
 
 class FeedbackPayload(BaseModel):
@@ -80,10 +89,26 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+_LOCAL_ORIGINS = [
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://localhost:5500",
+]
+_ENV_ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "").strip()
+if _ENV_ALLOWED_ORIGINS:
+    _CORS_ORIGINS = list(
+        dict.fromkeys(
+            _LOCAL_ORIGINS
+            + [o.strip().rstrip("/") for o in _ENV_ALLOWED_ORIGINS.split(",") if o.strip()]
+        )
+    )
+else:
+    _CORS_ORIGINS = ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_CORS_ORIGINS,
+    allow_credentials=bool(_ENV_ALLOWED_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -122,7 +147,7 @@ async def health_check() -> dict[str, Any]:
     """Return service health and active YOLOv8 / Demo Mode status."""
     assert detector is not None
     return {
-        "status": "online",
+        "status": "ok",
         "service": "SteelSight AI",
         **detector.get_status(),
     }
