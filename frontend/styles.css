@@ -214,7 +214,66 @@ tr.det-row-active {
   pointer-events: none;
 }
 
-.framing-corner.tl { top: 8px; left: 8px; border-top: 2px solid; border-left: 2px solid; border-top-left-radius: 3px; }
-.framing-corner.tr { top: 8px; right: 8px; border-top: 2px solid; border-right: 2px solid; border-top-right-radius: 3px; }
-.framing-corner.bl { bottom: 8px; left: 8px; border-bottom: 2px solid; border-left: 2px solid; border-bottom-left-radius: 3px; }
-.framing-corner.br { bottom: 8px; right: 8px; border-bottom: 2px solid; border-right: 2px solid; border-bottom-right-radius: 3px; }
+.framing-corner.tl {
+  top: 8px;
+  left: 8px;
+  border-top: 2px solid;
+  border-left: 2px solid;
+  border-top-left-radius: 3px;
+}
+
+.framing-corner.tr {
+  top: 8px;
+  right: 8px;
+  border-top: 2px solid;
+  border-right: 2px solid;
+  border-top-right-radius: 3px;
+}
+
+.framing-corner.bl {
+  bottom: 8px;
+  left: 8px;
+  border-bottom: 2px solid;
+  border-left: 2px solid;
+  border-bottom-left-radius: 3px;
+}
+
+.framing-corner.br {
+  bottom: 8px;
+  right: 8px;
+  border-bottom: 2px solid;
+  border-right: 2px solid;
+  border-bottom-right-radius: 3px;
+}
+
+/* Single-row History filter bar */
+.history-filter-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+
+.history-search-input {
+  flex: 1;
+  min-width: 180px;
+}
+
+.history-filter-select {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.clear-history-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 768px) {
+  .history-filter-bar {
+    flex-wrap: wrap;
+  }
+}

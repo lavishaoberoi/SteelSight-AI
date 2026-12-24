@@ -1,12 +1,15 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SteelSight AI — Industrial Surface Defect Inspection</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -28,8 +31,9 @@
       },
     };
   </script>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
 </head>
+
 <body class="min-h-screen flex flex-col bg-[#0B0F19] text-slate-100">
 
   <!-- Top Navigation -->
@@ -38,27 +42,36 @@
       <div class="flex items-center gap-3 cursor-pointer" onclick="switchView('overview')">
         <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center">
           <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18" />
+            <path stroke-linecap="round" stroke-linejoin="round"
+              d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18" />
           </svg>
         </div>
         <div>
           <div class="flex items-center gap-2">
-            <span class="font-bold text-base tracking-tight text-white">SteelSight <span class="text-amber-400">AI</span></span>
-            <span class="hidden sm:inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[#1F2937] text-slate-300 border border-slate-700">NEU-DET v1.0</span>
+            <span class="font-bold text-base tracking-tight text-white">SteelSight <span
+                class="text-amber-400">AI</span></span>
+            <span
+              class="hidden sm:inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-[#1F2937] text-slate-300 border border-slate-700">NEU-DET
+              v1.0</span>
           </div>
           <p class="text-[11px] text-slate-400 leading-none mt-0.5">Industrial Vision QA Platform</p>
         </div>
       </div>
 
       <nav class="hidden md:flex items-center gap-6 h-full">
-        <button data-tab="overview" class="nav-tab active h-full px-1 text-sm font-medium" onclick="switchView('overview')">Overview</button>
-        <button data-tab="workspace" class="nav-tab h-full px-1 text-sm font-medium" onclick="switchView('workspace')">Inspection Workspace</button>
-        <button data-tab="history" class="nav-tab h-full px-1 text-sm font-medium" onclick="switchView('history')">History &amp; Analytics</button>
-        <button data-tab="guide" class="nav-tab h-full px-1 text-sm font-medium" onclick="switchView('guide')">Defect Guide</button>
+        <button data-tab="overview" class="nav-tab active h-full px-1 text-sm font-medium"
+          onclick="switchView('overview')">Overview</button>
+        <button data-tab="workspace" class="nav-tab h-full px-1 text-sm font-medium"
+          onclick="switchView('workspace')">Inspection Workspace</button>
+        <button data-tab="history" class="nav-tab h-full px-1 text-sm font-medium"
+          onclick="switchView('history')">History &amp; Analytics</button>
+        <button data-tab="guide" class="nav-tab h-full px-1 text-sm font-medium" onclick="switchView('guide')">Defect
+          Guide</button>
       </nav>
 
       <div class="flex items-center gap-3">
-        <div id="model-status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border border-[#1F2937] bg-[#111827] text-slate-300">
+        <div id="model-status-badge"
+          class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border border-[#1F2937] bg-[#111827] text-slate-300">
           <span class="w-2 h-2 rounded-full bg-slate-400 animate-pulse"></span>
           <span>Connecting...</span>
         </div>
@@ -67,10 +80,14 @@
 
     <!-- Mobile Nav -->
     <div class="md:hidden flex border-t border-[#1F2937] px-2 overflow-x-auto">
-      <button data-tab="overview" class="nav-tab active px-3 py-2.5 text-xs font-medium whitespace-nowrap" onclick="switchView('overview')">Overview</button>
-      <button data-tab="workspace" class="nav-tab px-3 py-2.5 text-xs font-medium whitespace-nowrap" onclick="switchView('workspace')">Workspace</button>
-      <button data-tab="history" class="nav-tab px-3 py-2.5 text-xs font-medium whitespace-nowrap" onclick="switchView('history')">History</button>
-      <button data-tab="guide" class="nav-tab px-3 py-2.5 text-xs font-medium whitespace-nowrap" onclick="switchView('guide')">Defect Guide</button>
+      <button data-tab="overview" class="nav-tab active px-3 py-2.5 text-xs font-medium whitespace-nowrap"
+        onclick="switchView('overview')">Overview</button>
+      <button data-tab="workspace" class="nav-tab px-3 py-2.5 text-xs font-medium whitespace-nowrap"
+        onclick="switchView('workspace')">Workspace</button>
+      <button data-tab="history" class="nav-tab px-3 py-2.5 text-xs font-medium whitespace-nowrap"
+        onclick="switchView('history')">History</button>
+      <button data-tab="guide" class="nav-tab px-3 py-2.5 text-xs font-medium whitespace-nowrap"
+        onclick="switchView('guide')">Defect Guide</button>
     </div>
   </header>
 
@@ -80,11 +97,14 @@
       <div class="max-w-7xl mx-auto space-y-12">
         <!-- Hero -->
         <div class="card-surface p-8 sm:p-12 relative overflow-hidden">
-          <div class="absolute -right-24 -top-24 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
-          <div class="absolute -left-24 -bottom-24 w-72 h-72 bg-blue-500/10 rounded-full blur-3xl pointer-events-none"></div>
+          <div class="absolute -right-24 -top-24 w-72 h-72 bg-amber-500/10 rounded-full blur-3xl pointer-events-none">
+          </div>
+          <div class="absolute -left-24 -bottom-24 w-72 h-72 bg-blue-500/10 rounded-full blur-3xl pointer-events-none">
+          </div>
 
           <div class="relative max-w-3xl space-y-6">
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono">
+            <div
+              class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-mono">
               <span class="w-2 h-2 rounded-full bg-amber-400"></span>
               <span>AUTOMATED COIL &amp; SHEET SURFACE QA</span>
             </div>
@@ -94,17 +114,21 @@
             </h1>
 
             <p class="text-slate-300 text-base sm:text-lg leading-relaxed">
-              Detect, localize, and classify critical steel strip surface defects across 6 NEU-DET industrial categories—complete with automated PASS/FAIL disposition, SQLite audit logging, and instant PDF QA reports.
+              Detect, localize, and classify critical steel strip surface defects across 6 NEU-DET industrial
+              categories—complete with automated PASS/FAIL disposition, SQLite audit logging, and instant PDF QA
+              reports.
             </p>
 
             <div class="flex flex-wrap items-center gap-4 pt-2">
-              <button onclick="switchView('workspace')" class="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0F19] font-semibold text-sm transition shadow-lg shadow-amber-500/20">
+              <button onclick="switchView('workspace')"
+                class="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0F19] font-semibold text-sm transition shadow-lg shadow-amber-500/20">
                 <span>Launch Inspection Workspace</span>
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
                 </svg>
               </button>
-              <button onclick="switchView('guide')" class="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#1F2937] hover:bg-slate-700 text-slate-200 font-medium text-sm border border-slate-700 transition">
+              <button onclick="switchView('guide')"
+                class="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-[#1F2937] hover:bg-slate-700 text-slate-200 font-medium text-sm border border-slate-700 transition">
                 <span>NEU-DET Defect Reference</span>
               </button>
             </div>
@@ -120,34 +144,56 @@
           <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div class="card-surface p-6 space-y-3">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-mono px-2.5 py-1 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30">STEP 01</span>
-                <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+                <span
+                  class="text-xs font-mono px-2.5 py-1 rounded bg-blue-500/15 text-blue-400 border border-blue-500/30">STEP
+                  01</span>
+                <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" stroke-width="1.8"
+                  viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round"
+                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
               </div>
               <h3 class="text-base font-semibold text-white">Upload Sheet Image</h3>
               <p class="text-sm text-slate-400 leading-relaxed">
-                Drag-and-drop steel coil captures (JPG, PNG, BMP, WEBP) or select built-in sample sheets with batch metadata and confidence threshold.
+                Drag-and-drop steel coil captures (JPG, PNG, BMP, WEBP) or select built-in sample sheets with batch
+                metadata and confidence threshold.
               </p>
             </div>
 
             <div class="card-surface p-6 space-y-3">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-mono px-2.5 py-1 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">STEP 02</span>
-                <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                <span
+                  class="text-xs font-mono px-2.5 py-1 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">STEP
+                  02</span>
+                <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="1.8"
+                  viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round"
+                    d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
               </div>
               <h3 class="text-base font-semibold text-white">YOLOv8 Inference &amp; Localization</h3>
               <p class="text-sm text-slate-400 leading-relaxed">
-                Runs custom <code class="font-mono text-xs text-amber-300">best.pt</code> weights (or OpenCV Demo Mode fallback) to draw bounding boxes, score confidence, and compute severity.
+                Runs custom <code class="font-mono text-xs text-amber-300">best.pt</code> weights (or OpenCV Demo Mode
+                fallback) to draw bounding boxes, score confidence, and compute severity.
               </p>
             </div>
 
             <div class="card-surface p-6 space-y-3">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-mono px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">STEP 03</span>
-                <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                <span
+                  class="text-xs font-mono px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">STEP
+                  03</span>
+                <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="1.8"
+                  viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round"
+                    d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
               </div>
               <h3 class="text-base font-semibold text-white">Database Logging &amp; PDF QA Report</h3>
               <p class="text-sm text-slate-400 leading-relaxed">
-                Every inspection is persisted to SQLite with full coordinates and exported on demand as an industrial-grade PDF QA certificate.
+                Every inspection is persisted to SQLite with full coordinates and exported on demand as an
+                industrial-grade PDF QA certificate.
               </p>
             </div>
           </div>
@@ -181,14 +227,18 @@
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 class="text-2xl font-bold text-white">Live Inspection Workspace</h1>
-            <p class="text-sm text-slate-400">Upload a steel sheet capture or pick a sample to run surface defect localization.</p>
+            <p class="text-sm text-slate-400">Upload a steel sheet capture or pick a sample to run surface defect
+              localization.</p>
           </div>
           <div class="flex items-center gap-2">
             <span class="text-xs font-mono text-slate-400">VIEW MODE:</span>
             <div class="inline-flex rounded-lg border border-[#1F2937] bg-[#111827] p-1">
-              <button class="view-toggle-btn px-3 py-1 text-xs font-medium rounded-md bg-blue-600 text-white" data-mode="side-by-side" onclick="setImageViewMode('side-by-side')">Side-by-Side</button>
-              <button class="view-toggle-btn px-3 py-1 text-xs font-medium rounded-md text-slate-400 hover:text-white" data-mode="original" onclick="setImageViewMode('original')">Original</button>
-              <button class="view-toggle-btn px-3 py-1 text-xs font-medium rounded-md text-slate-400 hover:text-white" data-mode="annotated" onclick="setImageViewMode('annotated')">Annotated</button>
+              <button class="view-toggle-btn px-3 py-1 text-xs font-medium rounded-md bg-blue-600 text-white"
+                data-mode="side-by-side" onclick="setImageViewMode('side-by-side')">Side-by-Side</button>
+              <button class="view-toggle-btn px-3 py-1 text-xs font-medium rounded-md text-slate-400 hover:text-white"
+                data-mode="original" onclick="setImageViewMode('original')">Original</button>
+              <button class="view-toggle-btn px-3 py-1 text-xs font-medium rounded-md text-slate-400 hover:text-white"
+                data-mode="annotated" onclick="setImageViewMode('annotated')">Annotated</button>
             </div>
           </div>
         </div>
@@ -208,17 +258,23 @@
                 <span class="framing-corner tr"></span>
                 <span class="framing-corner bl"></span>
                 <span class="framing-corner br"></span>
-                <input id="file-input" type="file" accept=".jpg,.jpeg,.png,.bmp,.webp,.avif,image/avif" class="hidden" />
-                <svg class="w-8 h-8 mx-auto text-amber-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                <input id="file-input" type="file" accept=".jpg,.jpeg,.png,.bmp,.webp,.avif,image/avif"
+                  class="hidden" />
+                <svg class="w-8 h-8 mx-auto text-amber-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.8"
+                  viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round"
+                    d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
                 </svg>
                 <p class="text-sm font-medium text-slate-200">Drop steel sheet image here</p>
-                <p class="text-xs text-slate-400 mt-1">or <span class="text-amber-400 underline">browse local file</span></p>
+                <p class="text-xs text-slate-400 mt-1">or <span class="text-amber-400 underline">browse local
+                    file</span></p>
                 <p id="selected-file-label" class="mt-2 text-xs font-mono text-blue-400 truncate"></p>
               </div>
 
-              <p class="text-[11px] text-slate-400 leading-relaxed bg-[#0B0F19]/80 border border-[#1F2937] rounded-md px-3 py-2">
-                For best accuracy: zoom in closely on a flat steel surface under even lighting (avoid floors, backgrounds, pipes, or watermarks).
+              <p
+                class="text-[11px] text-slate-400 leading-relaxed bg-[#0B0F19]/80 border border-[#1F2937] rounded-md px-3 py-2">
+                For best accuracy: zoom in closely on a flat steel surface under even lighting (avoid floors,
+                backgrounds, pipes, or watermarks).
               </p>
 
               <!-- Confidence Slider -->
@@ -227,13 +283,15 @@
                   <label for="conf-slider" class="font-medium text-slate-300">Confidence Threshold</label>
                   <span id="conf-value" class="font-mono font-semibold text-amber-400">0.18</span>
                 </div>
-                <input id="conf-slider" type="range" min="0.05" max="0.95" step="0.01" value="0.18" class="amber-slider w-full" />
+                <input id="conf-slider" type="range" min="0.05" max="0.95" step="0.01" value="0.18"
+                  class="amber-slider w-full" />
               </div>
 
               <!-- NEU-DET Grayscale + CLAHE Toggle -->
               <label class="flex items-center justify-between gap-3 pt-1 cursor-pointer select-none">
                 <span class="text-xs text-slate-300">Normalize to grayscale (NEU-DET mode)</span>
-                <input id="normalize-grayscale" type="checkbox" checked class="w-4 h-4 accent-amber-500 rounded cursor-pointer" />
+                <input id="normalize-grayscale" type="checkbox" checked
+                  class="w-4 h-4 accent-amber-500 rounded cursor-pointer" />
               </label>
             </div>
 
@@ -254,25 +312,33 @@
               <div class="grid grid-cols-2 gap-3">
                 <div>
                   <label class="block text-[11px] font-mono text-slate-400 mb-1">BATCH ID</label>
-                  <input id="meta-batch" type="text" value="BATCH-2026-041" class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs font-mono text-white focus:outline-none focus:border-amber-500" />
+                  <input id="meta-batch" type="text" value="BATCH-2026-041"
+                    class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs font-mono text-white focus:outline-none focus:border-amber-500" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-mono text-slate-400 mb-1">COIL NUMBER</label>
-                  <input id="meta-coil" type="text" value="COIL-A104" class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs font-mono text-white focus:outline-none focus:border-amber-500" />
+                  <input id="meta-coil" type="text" value="COIL-A104"
+                    class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs font-mono text-white focus:outline-none focus:border-amber-500" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-mono text-slate-400 mb-1">LINE / MACHINE</label>
-                  <input id="meta-line" type="text" value="LINE-CRM-02" class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs font-mono text-white focus:outline-none focus:border-amber-500" />
+                  <input id="meta-line" type="text" value="LINE-CRM-02"
+                    class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs font-mono text-white focus:outline-none focus:border-amber-500" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-mono text-slate-400 mb-1">INSPECTOR</label>
-                  <input id="meta-inspector" type="text" value="A. Sharma" class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs font-mono text-white focus:outline-none focus:border-amber-500" />
+                  <input id="meta-inspector" type="text" value="A. Sharma"
+                    class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs font-mono text-white focus:outline-none focus:border-amber-500" />
                 </div>
               </div>
 
-              <button id="run-inspect-btn" onclick="runInspection()" class="w-full mt-2 py-3 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-[#0B0F19] font-bold text-sm transition flex items-center justify-center gap-2">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                <span>Run YOLOv8 Inspection</span>
+              <button id="run-inspect-btn" onclick="runInspection()"
+                class="w-full mt-2 py-3 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-[#0B0F19] font-bold text-sm transition flex items-center justify-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round"
+                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <span>Run Inspection</span>
               </button>
             </div>
           </div>
@@ -287,7 +353,8 @@
                     <span>ORIGINAL SHEET</span>
                     <span id="orig-dims">--</span>
                   </div>
-                  <div class="aspect-[16/10] rounded-lg bg-[#0B0F19] border border-[#1F2937] flex items-center justify-center overflow-hidden">
+                  <div
+                    class="aspect-[16/10] rounded-lg bg-[#0B0F19] border border-[#1F2937] flex items-center justify-center overflow-hidden">
                     <img id="img-original" class="hidden w-full h-full object-contain" alt="Original steel sheet" />
                     <span id="placeholder-original" class="text-xs font-mono text-slate-500">No image selected</span>
                   </div>
@@ -298,11 +365,13 @@
                     <span>YOLOV8 ANNOTATED</span>
                     <span id="inf-time-badge" class="text-amber-400">-- ms</span>
                   </div>
-                  <div id="annotated-container" class="relative aspect-[16/10] rounded-lg bg-[#0B0F19] border border-[#1F2937] flex items-center justify-center overflow-hidden">
+                  <div id="annotated-container"
+                    class="relative aspect-[16/10] rounded-lg bg-[#0B0F19] border border-[#1F2937] flex items-center justify-center overflow-hidden">
                     <img id="img-annotated" class="hidden w-full h-full object-contain" alt="Annotated steel sheet" />
                     <div id="annotation-overlay" class="annotation-overlay hidden"></div>
                     <div id="annotation-tooltip" class="annotation-tooltip hidden"></div>
-                    <span id="placeholder-annotated" class="text-xs font-mono text-slate-500">Run inspection to view detections</span>
+                    <span id="placeholder-annotated" class="text-xs font-mono text-slate-500">Run inspection to view
+                      detections</span>
                   </div>
                 </div>
               </div>
@@ -312,27 +381,38 @@
             <div class="card-surface p-5 space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#1F2937]">
                 <div class="flex items-center gap-4">
-                  <div id="qa-status-badge" class="px-4 py-1.5 rounded-md font-mono font-bold text-sm bg-slate-800 text-slate-400 border border-slate-700">
+                  <div id="qa-status-badge"
+                    class="px-4 py-1.5 rounded-md font-mono font-bold text-sm bg-slate-800 text-slate-400 border border-slate-700">
                     AWAITING RUN
                   </div>
                   <div class="text-xs space-y-0.5">
-                    <div class="text-slate-400">Inspection ID: <span id="res-uid" class="font-mono text-white">--</span></div>
-                    <div class="text-slate-400">Max Severity: <span id="res-severity" class="font-mono text-white">--</span> &bull; Engine: <span id="res-engine" class="font-mono text-blue-400">--</span></div>
+                    <div class="text-slate-400">Inspection ID: <span id="res-uid" class="font-mono text-white">--</span>
+                    </div>
+                    <div class="text-slate-400">Max Severity: <span id="res-severity"
+                        class="font-mono text-white">--</span> &bull; Engine: <span id="res-engine"
+                        class="font-mono text-blue-400">--</span></div>
                   </div>
                 </div>
 
                 <div class="flex items-center gap-2">
-                  <button id="flag-feedback-btn" disabled onclick="openFeedbackModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1F2937] hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-amber-300 border border-slate-700 font-semibold text-xs transition">
+                  <button id="flag-feedback-btn" disabled onclick="openFeedbackModal()"
+                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1F2937] hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-amber-300 border border-slate-700 font-semibold text-xs transition">
                     <span>Flag Misdetection</span>
                   </button>
-                  <button id="download-pdf-btn" disabled onclick="downloadCurrentReport()" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs transition">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                  <button id="download-pdf-btn" disabled onclick="downloadCurrentReport()"
+                    class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold text-xs transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round"
+                        d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
                     <span>Download PDF Report</span>
                   </button>
                 </div>
               </div>
 
-              <div id="review-reason-banner" class="hidden rounded-md px-3.5 py-2.5 text-xs font-mono bg-amber-500/10 border border-amber-500/35 text-amber-300"></div>
+              <div id="review-reason-banner"
+                class="hidden rounded-md px-3.5 py-2.5 text-xs font-mono bg-amber-500/10 border border-amber-500/35 text-amber-300">
+              </div>
 
               <div class="table-scroll table-scroll-detections">
                 <table class="w-full text-left border-collapse">
@@ -366,9 +446,11 @@
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 class="text-2xl font-bold text-white">Inspection History &amp; Analytics</h1>
-            <p class="text-sm text-slate-400">SQLite-backed production QA telemetry, defect distribution, and historical PDF reports.</p>
+            <p class="text-sm text-slate-400">SQLite-backed production QA telemetry, defect distribution, and historical
+              PDF reports.</p>
           </div>
-          <button onclick="loadHistoryAndAnalytics()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#111827] hover:bg-[#1F2937] border border-[#1F2937] text-xs font-mono text-slate-300">
+          <button onclick="loadHistoryAndAnalytics()"
+            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#111827] hover:bg-[#1F2937] border border-[#1F2937] text-xs font-mono text-slate-300">
             <span>Refresh Data</span>
           </button>
         </div>
@@ -406,15 +488,19 @@
 
         <!-- Search & Filter Bar -->
         <div class="card-surface p-5 space-y-4">
-          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <input id="filter-search" type="text" placeholder="Search Batch ID, Coil, or Inspection ID..." oninput="loadInspectionsTable()" class="md:col-span-2 px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-[#1F2937] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
-            <select id="filter-status" onchange="loadInspectionsTable()" class="px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-[#1F2937] text-sm text-slate-200 focus:outline-none focus:border-amber-500">
+          <div class="history-filter-bar">
+            <input id="filter-search" type="text" placeholder="Search Batch ID, Coil, or Inspection ID..."
+              oninput="loadInspectionsTable()"
+              class="history-search-input px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-[#1F2937] text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+            <select id="filter-status" onchange="loadInspectionsTable()"
+              class="history-filter-select px-3 py-2 rounded-lg bg-[#0B0F19] border border-[#1F2937] text-sm text-slate-200 focus:outline-none focus:border-amber-500">
               <option value="ALL">All Statuses</option>
               <option value="PASS">PASS Only</option>
               <option value="FAIL">FAIL Only</option>
               <option value="REVIEW REQUIRED">REVIEW REQUIRED</option>
             </select>
-            <select id="filter-class" onchange="loadInspectionsTable()" class="px-3.5 py-2 rounded-lg bg-[#0B0F19] border border-[#1F2937] text-sm text-slate-200 focus:outline-none focus:border-amber-500">
+            <select id="filter-class" onchange="loadInspectionsTable()"
+              class="history-filter-select px-3 py-2 rounded-lg bg-[#0B0F19] border border-[#1F2937] text-sm text-slate-200 focus:outline-none focus:border-amber-500">
               <option value="ALL">All Defect Classes</option>
               <option value="crazing">crazing</option>
               <option value="inclusion">inclusion</option>
@@ -423,6 +509,10 @@
               <option value="rolled-in_scale">rolled-in_scale</option>
               <option value="scratches">scratches</option>
             </select>
+            <button id="clear-history-btn" type="button" onclick="clearAllHistory()"
+              class="clear-history-btn px-3.5 py-2 rounded-lg border border-red-500/45 bg-red-500/10 hover:bg-red-500/20 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-mono font-semibold text-red-400 transition">
+              Clear History
+            </button>
           </div>
 
           <div class="table-scroll table-scroll-history">
@@ -452,7 +542,8 @@
       <div class="max-w-7xl mx-auto space-y-6">
         <div>
           <h1 class="text-2xl font-bold text-white">NEU-DET Steel Surface Defect Reference Guide</h1>
-          <p class="text-sm text-slate-400">Standardized taxonomy, manufacturing root causes, and QA inspection criteria for the 6 target defect classes.</p>
+          <p class="text-sm text-slate-400">Standardized taxonomy, manufacturing root causes, and QA inspection criteria
+            for the 6 target defect classes.</p>
         </div>
 
         <div id="defect-guide-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -463,14 +554,16 @@
   </main>
 
   <!-- Inspection Detail Modal -->
-  <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="detail-modal"
+    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="card-surface max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5">
       <div class="flex items-center justify-between border-b border-[#1F2937] pb-3">
         <div>
           <h3 id="modal-title" class="text-lg font-bold font-mono text-white">INSP-XXXX</h3>
           <p id="modal-subtitle" class="text-xs text-slate-400"></p>
         </div>
-        <button onclick="closeDetailModal()" class="px-3 py-1 rounded bg-[#1F2937] hover:bg-slate-700 text-xs font-mono text-slate-200">CLOSE</button>
+        <button onclick="closeDetailModal()"
+          class="px-3 py-1 rounded bg-[#1F2937] hover:bg-slate-700 text-xs font-mono text-slate-200">CLOSE</button>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
@@ -487,16 +580,19 @@
   </div>
 
   <!-- Feedback Modal -->
-  <div id="feedback-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="feedback-modal"
+    class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="card-surface max-w-md w-full p-6 space-y-4">
       <div class="flex items-center justify-between border-b border-[#1F2937] pb-3">
         <h3 class="text-base font-bold text-white">Flag Misdetection</h3>
-        <button onclick="closeFeedbackModal()" class="px-2.5 py-1 rounded bg-[#1F2937] hover:bg-slate-700 text-xs font-mono text-slate-300">CLOSE</button>
+        <button onclick="closeFeedbackModal()"
+          class="px-2.5 py-1 rounded bg-[#1F2937] hover:bg-slate-700 text-xs font-mono text-slate-300">CLOSE</button>
       </div>
       <div class="space-y-3">
         <div>
           <label class="block text-[11px] font-mono text-slate-400 mb-1">ISSUE TYPE</label>
-          <select id="fb-issue-type" class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs text-white focus:outline-none focus:border-amber-500">
+          <select id="fb-issue-type"
+            class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs text-white focus:outline-none focus:border-amber-500">
             <option value="False Positive">False Positive</option>
             <option value="Missed Defect">Missed Defect</option>
             <option value="Wrong Class">Wrong Class</option>
@@ -505,7 +601,8 @@
         </div>
         <div>
           <label class="block text-[11px] font-mono text-slate-400 mb-1">CORRECTED CLASS (OPTIONAL)</label>
-          <select id="fb-corrected-class" class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs text-white focus:outline-none focus:border-amber-500">
+          <select id="fb-corrected-class"
+            class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs text-white focus:outline-none focus:border-amber-500">
             <option value="">None / Unspecified</option>
             <option value="crazing">crazing</option>
             <option value="inclusion">inclusion</option>
@@ -517,16 +614,21 @@
         </div>
         <div>
           <label class="block text-[11px] font-mono text-slate-400 mb-1">NOTE (OPTIONAL)</label>
-          <textarea id="fb-note" rows="2" placeholder="Describe what was missed or misclassified..." class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"></textarea>
+          <textarea id="fb-note" rows="2" placeholder="Describe what was missed or misclassified..."
+            class="w-full px-3 py-2 rounded-md bg-[#0B0F19] border border-[#1F2937] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"></textarea>
         </div>
       </div>
       <div class="flex justify-end gap-2 pt-2">
-        <button onclick="closeFeedbackModal()" class="px-3.5 py-2 rounded-lg bg-[#1F2937] hover:bg-slate-700 text-xs font-medium text-slate-300">Cancel</button>
-        <button id="fb-submit-btn" onclick="submitFeedback()" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0F19] font-bold text-xs">Submit Feedback</button>
+        <button onclick="closeFeedbackModal()"
+          class="px-3.5 py-2 rounded-lg bg-[#1F2937] hover:bg-slate-700 text-xs font-medium text-slate-300">Cancel</button>
+        <button id="fb-submit-btn" onclick="submitFeedback()"
+          class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0F19] font-bold text-xs">Submit
+          Feedback</button>
       </div>
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=2"></script>
 </body>
+
 </html>

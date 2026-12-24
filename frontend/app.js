@@ -454,6 +454,11 @@ async function loadHistoryAndAnalytics() {
     document.getElementById('kpi-avg-ms').textContent = `${stats.avg_inference_ms.toFixed(1)} ms`;
     document.getElementById('kpi-defects').textContent = stats.total_defects;
 
+    const clearBtn = document.getElementById('clear-history-btn');
+    if (clearBtn) {
+      clearBtn.disabled = Number(stats.total_inspections) === 0;
+    }
+
     renderClassChart(stats.defects_by_class || {});
   } catch {
     // Ignore transient startup errors
@@ -611,6 +616,21 @@ async function deleteRecord(id) {
   if (!confirm('Delete this inspection record?')) return;
   await fetch(`/api/inspections/${id}`, { method: 'DELETE' });
   loadHistoryAndAnalytics();
+}
+
+async function clearAllHistory() {
+  if (!confirm('Delete all inspection history? This cannot be undone.')) return;
+  const btn = document.getElementById('clear-history-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/api/inspections', { method: 'DELETE' });
+    if (!res.ok) {
+      throw new Error('Failed to clear inspection history');
+    }
+    await loadHistoryAndAnalytics();
+  } catch (err) {
+    alert(`Error: ${err.message}`);
+  }
 }
 
 function renderDefectGuide() {

@@ -294,6 +294,13 @@ def delete_inspection(inspection_id: int) -> bool:
         return cursor.rowcount > 0
 
 
+def clear_all_inspections() -> int:
+    """Delete all inspection records and cascaded detections, returning deleted count."""
+    with get_connection() as conn:
+        cursor = conn.execute("DELETE FROM inspections")
+        return int(cursor.rowcount)
+
+
 def get_analytics(defect_classes: list[str]) -> dict[str, Any]:
     """Compute aggregate KPIs and per-class defect counts from SQLite."""
     with get_connection() as conn:

@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 try:
     from .database import (
+        clear_all_inspections,
         delete_inspection,
         get_analytics,
         get_inspection_by_id,
@@ -30,6 +31,7 @@ try:
     from .sample_generator import SAMPLE_CATALOG, SAMPLES_DIR, generate_samples
 except ImportError:
     from database import (
+        clear_all_inspections,
         delete_inspection,
         get_analytics,
         get_inspection_by_id,
@@ -253,6 +255,13 @@ async def get_single_inspection(inspection_id: int) -> dict[str, Any]:
     if record is None:
         raise HTTPException(status_code=404, detail="Inspection record not found.")
     return _serialize_inspection(record)
+
+
+@app.delete("/api/inspections")
+async def clear_history() -> dict[str, Any]:
+    """Delete all inspection history records while leaving feedback data untouched."""
+    deleted_count = clear_all_inspections()
+    return {"status": "cleared", "deleted_count": deleted_count}
 
 
 @app.delete("/api/inspections/{inspection_id}")
